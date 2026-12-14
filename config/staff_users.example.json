@@ -1,0 +1,12 @@
+{
+  "staffUsers": [
+    {
+      "userId": "example_staff_id_1",
+      "userName": "客服-示例A"
+    },
+    {
+      "userId": "example_staff_id_2",
+      "userName": "运营-示例B"
+    }
+  ]
+}

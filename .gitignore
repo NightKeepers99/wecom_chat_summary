@@ -1,0 +1,31 @@
+.venv/
+.idea/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+*.iml
+*.py[cod]
+logs/
+.env
+
+# 系统与环境文件
+.DS_Store
+.env.*
+!.env.example
+
+# Python / 测试 / 构建缓存
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# 本地业务配置（员工名单等敏感映射）
+config/staff_users.json
+
+# 文档目录（暂不提交，本地留存）
+docs/
+
+# 评测运行产物
+evals/results/

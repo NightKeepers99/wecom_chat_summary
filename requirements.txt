@@ -1,0 +1,8 @@
+pymongo>=3.13,<3.14
+requests>=2.34,<3
+openai>=1.0,<3
+pydantic>=2.0,<3
+instructor>=1.0,<2
+python-dotenv>=1.2,<2
+rank-bm25>=0.2.2
+pytest>=9.2,<10

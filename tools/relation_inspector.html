@@ -1,0 +1,2182 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IM 会话关系 × 分析日志核对台</title>
+<style>
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0e17;
+  --panel: #121826;
+  --panel2: #161d2f;
+  --panel3: #1b2438;
+  --line: #25304a;
+  --line2: #2f3e61;
+  --tx: #e7eaf4;
+  --dim: #8b93a7;
+  --dim2: #5d6688;
+  --hdr-bg: linear-gradient(90deg, #1d3a6e, #16294d);
+  --hdr-tx: #ffffff;
+  --accent: #4c8bf5;
+  --red: #e04a3a;
+  --red-bg: #3a1616;
+  --red-tx: #ff9c90;
+  --amber: #f2b63c;
+  --amber-bg: #33281a;
+  --amber-tx: #f3c669;
+  --green: #2fbf8f;
+  --green-bg: #12342a;
+  --green-tx: #6fd0a8;
+  --blue: #55a3f2;
+  --blue-bg: #16283f;
+  --blue-tx: #9fc3f0;
+  --purple-bg: #2a1f3d;
+  --purple-tx: #c7a6ff;
+  --code-bg: #0c111d;
+  --sel-bg: #1c2c4a;
+  --sibling-bg: #152538;
+  --parent-bg: #291e0f;
+  --shadow: rgba(0, 0, 0, .45);
+  --mono: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+}
+
+[data-theme="darker"] {
+  color-scheme: dark;
+  --bg: #050609;
+  --panel: #0a0c12;
+  --panel2: #0f121a;
+  --panel3: #151924;
+  --line: #1d2230;
+  --line2: #283044;
+  --tx: #d9dfec;
+  --dim: #7b849b;
+  --dim2: #4f5872;
+  --hdr-bg: linear-gradient(90deg, #10192d, #0b1120);
+  --hdr-tx: #e8edf8;
+  --accent: #4c8bf5;
+  --red: #d94638;
+  --red-bg: #2a1012;
+  --red-tx: #f38f84;
+  --amber: #e2a832;
+  --amber-bg: #251d10;
+  --amber-tx: #e8bc5e;
+  --green: #28ab7e;
+  --green-bg: #0d251e;
+  --green-tx: #5ec29b;
+  --blue: #55a3f2;
+  --blue-bg: #101d30;
+  --blue-tx: #8eb8e8;
+  --purple-bg: #1e162e;
+  --purple-tx: #b794f4;
+  --code-bg: #07090e;
+  --sel-bg: #141f35;
+  --sibling-bg: #0f1a29;
+  --parent-bg: #1f170c;
+  --shadow: rgba(0, 0, 0, .65);
+  --mono: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--tx);
+  font-size: 13px;
+  overflow: hidden;
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+button { font-family: inherit; cursor: pointer; }
+input, select, textarea { font-family: inherit; }
+
+/* Header */
+header {
+  height: 54px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  background: var(--hdr-bg);
+  color: var(--hdr-tx);
+  border-bottom: 1px solid #00000025;
+  position: relative;
+  z-index: 30;
+}
+.brand { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.brand .logo {
+  width: 28px; height: 28px; border-radius: 8px;
+  background: #ffffff22; display: flex; align-items: center; justify-content: center; font-size: 15px;
+}
+.brand h1 { font-size: 14px; font-weight: 700; white-space: nowrap; }
+.brand .sub { font-size: 10.5px; opacity: .82; white-space: nowrap; }
+
+.vtabs { display: flex; gap: 4px; flex: 0 0 auto; margin-left: 4px; }
+.vtab {
+  border: 1px solid #ffffff44; background: transparent; color: #fff;
+  padding: 5px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;
+  display: flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.vtab.active { background: #fff; color: #1d4ed8; border-color: #fff; }
+.vtab .cnt {
+  background: #ffffff28; border-radius: 10px; padding: 0 6px; font-size: 10.5px;
+}
+.vtab.active .cnt { background: #dbeafe; color: #1d4ed8; }
+
+.date-bar {
+  display: flex; align-items: center; gap: 6px; padding: 6px 12px;
+  background: var(--panel2); border-bottom: 1px solid var(--line);
+  overflow-x: auto; flex-shrink: 0;
+}
+.date-bar.hidden { display: none; }
+.date-pill {
+  border: 1px solid var(--line2); background: var(--panel); color: var(--dim);
+  border-radius: 14px; padding: 3px 11px; font-size: 11.5px; font-weight: 600;
+  white-space: nowrap; display: inline-flex; align-items: center; gap: 5px;
+}
+.date-pill:hover { border-color: var(--accent); color: var(--tx); }
+.date-pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.date-pill .dcnt {
+  font-family: var(--mono); font-size: 10.5px; opacity: .85;
+}
+
+.hdr-actions { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+.hbtn {
+  background: #ffffff1f; border: 1px solid #ffffff40; color: #fff;
+  border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600;
+  display: flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.hbtn:hover { background: #ffffff30; }
+.hbtn.primary { background: #fff; color: #1d4ed8; border-color: #fff; }
+.hbtn.primary:hover { background: #eff6ff; }
+
+.header-stats {
+  margin-left: auto; display: flex; gap: 5px; align-items: center;
+  font-size: 11px; white-space: nowrap; flex-shrink: 0;
+}
+.hs {
+  background: #ffffff1c; padding: 3px 8px; border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid #ffffff24; color: #fff;
+}
+.hs.click { cursor: pointer; transition: background .12s, border-color .12s; }
+.hs.click:hover { background: #ffffff30; border-color: #ffffff55; }
+.hs.click.active { background: #fff; color: #1d4ed8; border-color: #fff; box-shadow: 0 0 0 1px #fff; }
+.hs.click.active .lb { opacity: .9; }
+.hs .sdot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.hs .sdot.amber { background: #fbbf24; }
+.hs .sdot.red { background: #f87171; }
+.hs .sdot.purple { background: #c084fc; }
+.hs .sdot.green { background: #34d399; }
+.hs .lb { opacity: .85; font-size: 10.5px; }
+.hs b { font-size: 12px; font-weight: 700; font-family: var(--mono); }
+
+/* Main Layout */
+.app-shell { display: flex; flex-direction: column; height: calc(100vh - 54px); }
+main { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.workspace { flex: 1; display: flex; min-width: 0; height: 100%; }
+.view-pane { flex: 1; display: none; min-width: 0; height: 100%; }
+.view-pane.show { display: flex; }
+
+.col-threads {
+  width: 340px; min-width: 310px; background: var(--panel);
+  border-right: 1px solid var(--line); display: flex; flex-direction: column; height: 100%;
+}
+.col-main {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100%; background: var(--bg);
+}
+.col-trace {
+  width: 410px; min-width: 370px; background: var(--panel);
+  border-left: 1px solid var(--line); display: flex; flex-direction: column; height: 100%;
+}
+
+/* Toolbars */
+.toolbar {
+  padding: 8px 10px; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--panel2);
+}
+.tb-search { flex: 1; min-width: 140px; position: relative; }
+.tb-search input {
+  width: 100%; background: var(--panel); border: 1px solid var(--line2);
+  border-radius: 8px; color: var(--tx); padding: 6px 9px 6px 27px; font-size: 12px; outline: none;
+}
+.tb-search input:focus { border-color: var(--accent); }
+.tb-search .ico { position: absolute; left: 8px; top: 6px; color: var(--dim); font-size: 12px; }
+.tb-select {
+  background: var(--panel); border: 1px solid var(--line2); color: var(--tx);
+  border-radius: 7px; padding: 5px 7px; font-size: 11.5px; outline: none;
+}
+.tb-stat { font-size: 11px; color: var(--dim); white-space: nowrap; }
+.ckbox {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--dim);
+  cursor: pointer; background: var(--panel3); border: 1px solid var(--line2);
+  padding: 3px 8px; border-radius: 7px; user-select: none;
+}
+.ckbox input { accent-color: var(--accent); }
+
+/* Lists & Scroll */
+.scroll-area { flex: 1; overflow: auto; padding: 10px; }
+.empty-box {
+  padding: 56px 24px; text-align: center; color: var(--dim); font-size: 12.5px; line-height: 1.9;
+}
+.empty-box .big { font-size: 32px; opacity: .5; margin-bottom: 8px; }
+
+/* Thread Card (Left List) */
+.tcard {
+  background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid var(--line2);
+  border-radius: 9px; padding: 8px 10px; margin-bottom: 7px; cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+.tcard:hover { border-color: var(--line2); background: var(--panel3); }
+.tcard.sel { border-color: var(--accent); background: var(--sel-bg); }
+.tcard-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+.tid { font-family: var(--mono); font-weight: 700; font-size: 12px; }
+.tcard-prev {
+  font-size: 12px; color: var(--dim); line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; word-break: break-word; white-space: pre-wrap;
+}
+.tcard-meta {
+  display: flex; align-items: center; gap: 6px; margin-top: 5px;
+  font-size: 10.5px; color: var(--dim); flex-wrap: wrap;
+}
+
+/* Badges */
+.tag {
+  font-size: 10.5px; font-weight: 600; padding: 1.5px 7px; border-radius: 6px;
+  white-space: nowrap; display: inline-flex; align-items: center; gap: 3px;
+  line-height: 1.35; border: 1px solid transparent; letter-spacing: .2px;
+}
+.tag.root { background: var(--blue-bg); color: var(--blue-tx); border-color: rgba(85, 163, 242, .24); }
+.tag.reply { background: var(--green-bg); color: var(--green-tx); border-color: rgba(47, 191, 143, .24); }
+.tag.supplement { background: var(--purple-bg); color: var(--purple-tx); border-color: rgba(168, 85, 247, .26); }
+.tag.related { background: var(--amber-bg); color: var(--amber-tx); border-color: rgba(242, 182, 60, .28); }
+.tag.unresolved { background: var(--amber-bg); color: var(--amber-tx); border-color: rgba(242, 182, 60, .28); }
+.tag.bad { background: var(--red-bg); color: var(--red-tx); border-color: rgba(224, 74, 58, .32); }
+.tag.warn { background: var(--amber-bg); color: var(--amber-tx); border-color: rgba(242, 182, 60, .28); }
+.tag.ok { background: var(--green-bg); color: var(--green-tx); border-color: rgba(47, 191, 143, .26); }
+.tag.info { background: var(--blue-bg); color: var(--blue-tx); border-color: rgba(85, 163, 242, .26); }
+.tag.mono { font-family: var(--mono); }
+
+/* Message Card (Thread Tree & Timeline) */
+.mcard {
+  display: flex; gap: 9px; margin-bottom: 8px;
+  border: 1px solid var(--line); border-left: 4px solid var(--line2);
+  border-radius: 10px; padding: 9px 11px; background: var(--panel);
+  cursor: pointer; transition: border-color .12s, background .12s, box-shadow .15s;
+  scroll-margin-top: 64px;
+}
+.mcard:hover { border-color: var(--line2); }
+.mcard.sibling { background: var(--sibling-bg); }
+.mcard.is-parent { background: var(--parent-bg); border-color: var(--amber); }
+.mcard.sel { border-color: var(--accent); background: var(--sel-bg); box-shadow: 0 0 0 1.5px var(--accent); }
+.mcard.flash { animation: flash 1.4s ease 2; }
+@keyframes flash {
+  0%, 100% { box-shadow: 0 0 0 1.5px var(--accent); }
+  50% { box-shadow: 0 0 0 4px var(--amber), 0 0 20px var(--amber); }
+}
+
+.m-body { flex: 1; min-width: 0; }
+.m-meta {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin-bottom: 5px; font-size: 11px; color: var(--dim);
+}
+.m-meta .who { font-weight: 700; font-size: 12.5px; color: var(--tx); }
+.m-meta .time { font-family: var(--mono); font-size: 10.5px; margin-left: auto; }
+
+.m-content {
+  font-size: 12.5px; line-height: 1.65; word-break: break-word;
+  white-space: pre-wrap; color: var(--tx);
+}
+.m-reason {
+  margin-top: 6px; padding: 4px 8px; border-radius: 6px;
+  background: var(--panel2); border: 1px dashed var(--line);
+  font-size: 11px; color: var(--dim); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.m-reason b { color: var(--tx); font-weight: 600; }
+
+/* Buttons */
+.btn {
+  background: var(--panel3); border: 1px solid var(--line2); color: var(--tx);
+  border-radius: 7px; padding: 4px 10px; font-size: 11.5px; font-weight: 600;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.sm { padding: 2px 7px; font-size: 10.5px; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { opacity: .9; color: #fff; }
+.btn.danger { background: var(--red-bg); border-color: var(--red); color: var(--red-tx); }
+
+.link-id {
+  font-family: var(--mono); font-size: 11px; font-weight: 700;
+  color: var(--blue); background: var(--blue-bg); border: 1px solid transparent;
+  padding: 1px 6px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 3px;
+}
+.link-id:hover { border-color: var(--blue); }
+.link-id.tid-btn { background: var(--panel3); color: var(--dim); border-color: var(--line); }
+.link-id.tid-btn:hover { border-color: var(--accent); color: var(--tx); }
+.link-id.pid-btn { background: var(--amber-bg); color: var(--amber-tx); }
+.link-id.pid-btn:hover { border-color: var(--amber); }
+.link-id.drop { background: var(--amber-bg); color: var(--amber-tx); }
+.link-id.drop:hover { border-color: var(--amber); }
+.link-id.cold { background: var(--purple-bg); color: var(--purple-tx); }
+.link-id.cold:hover { border-color: var(--purple-tx); }
+
+/* Right Trace & QC Panel */
+.trace-head {
+  padding: 10px 13px; border-bottom: 1px solid var(--line); background: var(--panel2);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.trace-head .title { font-size: 13px; font-weight: 800; }
+.trace-body { flex: 1; overflow: auto; padding: 11px 13px 60px; }
+
+.card {
+  background: var(--panel2); border: 1px solid var(--line);
+  border-radius: 10px; margin-bottom: 10px; overflow: hidden;
+}
+.card-h {
+  padding: 7px 11px; border-bottom: 1px solid var(--line); background: var(--panel3);
+  font-size: 11.5px; font-weight: 700; display: flex; align-items: center; gap: 6px;
+}
+.card-b { padding: 9px 11px; font-size: 12px; line-height: 1.6; }
+
+.kv-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px; font-size: 11.5px;
+}
+.kv-item .k { font-size: 10px; color: var(--dim); margin-bottom: 2px; }
+.kv-item .v { font-weight: 600; word-break: break-all; }
+.kv-item .v.mono { font-family: var(--mono); }
+
+.reason-box {
+  background: var(--code-bg); border: 1px solid var(--line2); border-radius: 8px;
+  padding: 8px 10px; font-size: 12px; line-height: 1.6; margin-top: 8px; white-space: pre-wrap;
+}
+.downgrade-box {
+  background: var(--red-bg); border: 1px solid var(--red); color: var(--red-tx);
+  border-radius: 8px; padding: 8px 10px; font-size: 11.5px; margin-top: 8px; line-height: 1.6;
+}
+.id-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+
+details.thinking { margin-top: 6px; }
+details.thinking summary {
+  cursor: pointer; font-size: 11.5px; font-weight: 700; color: var(--purple-tx);
+  padding: 4px 0; user-select: none;
+}
+details.thinking pre {
+  margin-top: 6px; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 11px;
+  white-space: pre-wrap; word-break: break-word; max-height: 280px; overflow: auto; color: var(--dim);
+}
+.batch-dec-row {
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px;
+  margin-top: 5px; background: var(--panel); font-size: 11px; cursor: pointer;
+}
+.batch-dec-row:hover { border-color: var(--accent); }
+.batch-dec-row.cur { border-color: var(--accent); background: var(--sel-bg); }
+.batch-dec-top { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-bottom: 3px; }
+.batch-dec-reason { color: var(--dim); line-height: 1.5; word-break: break-word; }
+
+/* QC Controls */
+.qc-btns { display: flex; gap: 6px; margin-bottom: 8px; }
+.qc-btn {
+  flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line2);
+  background: var(--panel); color: var(--dim); font-size: 11.5px; font-weight: 700;
+}
+.qc-btn:hover { border-color: var(--tx); color: var(--tx); }
+.qc-btn.on-ok { background: var(--green-bg); border-color: var(--green); color: var(--green-tx); }
+.qc-btn.on-bad { background: var(--red-bg); border-color: var(--red); color: var(--red-tx); }
+.qc-btn.on-doubt { background: var(--amber-bg); border-color: var(--amber); color: var(--amber-tx); }
+
+.qc-cats { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.qc-cat {
+  font-size: 10.5px; padding: 2px 8px; border-radius: 10px;
+  border: 1px solid var(--line2); background: var(--panel); color: var(--dim); cursor: pointer;
+}
+.qc-cat.on { background: var(--red-bg); border-color: var(--red); color: var(--red-tx); font-weight: 700; }
+.qc-note {
+  width: 100%; background: var(--panel); border: 1px solid var(--line2); border-radius: 8px;
+  color: var(--tx); padding: 6px 8px; font-size: 11.5px; resize: vertical; min-height: 48px; outline: none;
+}
+.qc-note:focus { border-color: var(--accent); }
+
+/* Modal */
+.overlay {
+  position: fixed; inset: 0; background: rgba(0, 0, 0, .55); backdrop-filter: blur(3px);
+  z-index: 100; display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.overlay.show { display: flex; }
+.modal {
+  width: 680px; max-width: 100%; max-height: calc(100vh - 60px);
+  background: var(--panel); border: 1px solid var(--line2); border-radius: 14px;
+  display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 20px 60px var(--shadow);
+}
+.modal-h {
+  display: flex; align-items: center; gap: 10px; padding: 13px 16px;
+  border-bottom: 1px solid var(--line); background: var(--panel2);
+}
+.modal-h b { font-size: 14px; }
+.modal-h .xbtn {
+  margin-left: auto; background: transparent; border: 1px solid var(--line2);
+  color: var(--dim); border-radius: 7px; width: 26px; height: 26px;
+}
+.modal-b { padding: 16px; overflow: auto; }
+.modal-f {
+  padding: 10px 16px; border-top: 1px solid var(--line); background: var(--panel2);
+  display: flex; justify-content: flex-end; gap: 8px;
+}
+.dropzone {
+  border: 2px dashed var(--line2); border-radius: 12px; padding: 28px 16px;
+  text-align: center; background: var(--panel2); cursor: pointer; transition: border-color .15s;
+}
+.dropzone.hover { border-color: var(--accent); background: var(--sel-bg); }
+.dropzone .ico { font-size: 28px; margin-bottom: 6px; }
+.dropzone .tip { font-size: 11.5px; color: var(--dim); margin-top: 6px; line-height: 1.7; }
+.src-list { margin-top: 14px; }
+.src-row {
+  display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+  border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; background: var(--panel2);
+  font-size: 12px;
+}
+
+/* Toast */
+.toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  background: var(--panel3); border: 1px solid var(--accent); color: var(--tx);
+  padding: 8px 16px; border-radius: 10px; font-size: 12px; font-weight: 600;
+  z-index: 200; opacity: 0; pointer-events: none; transition: opacity .2s;
+  box-shadow: 0 8px 24px var(--shadow);
+}
+.toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">🧵</div>
+    <div>
+      <h1>IM 会话关系 × 分析日志核对台</h1>
+      <div class="sub" id="brandSub">支持上传 .xlsx / .json / .jsonl 或命令行一键导出</div>
+    </div>
+  </div>
+  <div class="vtabs">
+    <button class="vtab active" id="tabThreads">🧵 按会话组 <span class="cnt" id="cntThreads">0</span></button>
+    <button class="vtab" id="tabTimeline">💬 完整时间线 <span class="cnt" id="cntMsgs">0</span></button>
+  </div>
+  <div class="hdr-actions">
+    <button class="hbtn primary" id="btnUpload">＋ 上传数据</button>
+    <button class="hbtn" id="btnExportQc">📥 导出核对清单</button>
+    <button class="hbtn" id="btnTheme" title="切换深蓝 / 极暗主题" style="padding:5px 8px;font-size:13px">🌗</button>
+  </div>
+  <div class="header-stats" id="headerStats"></div>
+</header>
+
+<div class="app-shell">
+<main>
+  <div class="workspace">
+    <!-- 视图 1：按会话组 -->
+    <div class="view-pane show" id="viewThreads">
+      <div class="col-threads">
+        <div class="toolbar">
+          <div class="tb-search">
+            <span class="ico">🔍</span>
+            <input id="qThread" placeholder="搜 messageId / threadId / 用户名 / 关键词 / reason">
+          </div>
+        </div>
+        <div class="toolbar" style="border-top:0;padding-top:4px">
+          <select class="tb-select" id="fThreadDate" title="按日期大分组切换"></select>
+          <select class="tb-select" id="fThreadType">
+            <option value="all">全部会话组</option>
+            <option value="multi">多条消息会话 (&ge;2)</option>
+            <option value="single">孤立单条 root</option>
+            <option value="unresolved">仅未决 (unresolved)</option>
+            <option value="crossday">仅跨天会话</option>
+            <option value="downgraded">含低置信度熔断</option>
+            <option value="cold">含冷池捞回</option>
+            <option value="qc_bad">人工标为有误/待确认</option>
+          </select>
+          <span class="tb-stat" id="threadStat" style="margin-left:auto">0 组</span>
+        </div>
+        <div class="scroll-area" id="threadList"></div>
+      </div>
+      <div class="col-main">
+        <div class="toolbar" id="threadDetailHead">
+          <span class="tb-stat">请选择左侧会话组</span>
+        </div>
+        <div class="scroll-area" id="threadDetailBody"></div>
+      </div>
+    </div>
+
+    <!-- 视图 2：完整群聊时间线 -->
+    <div class="view-pane" id="viewTimeline">
+      <div class="col-main">
+        <div class="toolbar">
+          <div class="tb-search" style="max-width:240px">
+            <span class="ico">🔍</span>
+            <input id="qTimeline" placeholder="搜 messageId / threadId / 正文 / 发送人">
+          </div>
+          <select class="tb-select" id="fTlDate" title="按日期大分组切换"></select>
+          <select class="tb-select" id="fTlRel">
+            <option value="all">全部关系类型</option>
+            <option value="root">root</option>
+            <option value="reply">reply</option>
+            <option value="supplement">supplement</option>
+            <option value="related">related</option>
+            <option value="unresolved">unresolved</option>
+          </select>
+          <select class="tb-select" id="fTlBatch">
+            <option value="all">全部批次</option>
+          </select>
+          <select class="tb-select" id="fTlQc">
+            <option value="all">全部核对状态</option>
+            <option value="downgraded">仅低置信度熔断</option>
+            <option value="cold">仅冷池捞回相关</option>
+            <option value="qc_issue">人工：有误/待确认</option>
+            <option value="bad">人工：仅有误</option>
+            <option value="doubt">人工：仅待确认</option>
+            <option value="ok">人工：正常</option>
+            <option value="unmarked">未打标</option>
+          </select>
+          <span class="tb-stat" id="tlStat" style="margin-left:auto">0 条</span>
+        </div>
+        <div class="scroll-area" id="timelineBody"></div>
+      </div>
+    </div>
+
+    <!-- 右侧常驻 Trace & 人工打标侧栏 -->
+    <aside class="col-trace">
+      <div class="trace-head">
+        <span class="title">🔎 Trace 核对 &amp; 打标</span>
+        <span class="tb-stat" id="traceHeadMeta" style="margin-left:auto">点击左侧消息查看</span>
+      </div>
+      <div class="trace-body" id="traceBody">
+        <div class="empty-box">
+          <div class="big">👈</div>
+          点击任意消息卡片<br>即可在此查看 LLM 判断理由、召回现场与人工打标
+        </div>
+      </div>
+    </aside>
+  </div>
+</main>
+</div>
+
+<!-- 上传数据弹窗 -->
+<div class="overlay" id="uploadModal">
+  <div class="modal">
+    <div class="modal-h">
+      <b>📂 上传核对数据（自动识别类型）</b>
+      <button class="xbtn" id="btnCloseUpload">✕</button>
+    </div>
+    <div class="modal-b">
+      <div class="dropzone" id="dropzone">
+        <div class="ico">⬆️</div>
+        <div><b>拖拽文件到此处，或点击选择文件</b>（支持一次多选）</div>
+        <div class="tip">
+          支持 <b>.xlsx</b>（MongoDB 客户端导出 Excel）、<b>.json</b>、<b>.jsonl</b><br>
+          自动识别 <code>messagerelation</code>、<code>message_analysis_logs</code> 及已导出的打标 JSON
+        </div>
+        <input type="file" id="fileInput" multiple accept=".xlsx,.json,.jsonl,.txt" hidden>
+      </div>
+      <div class="src-list" id="srcList"></div>
+    </div>
+    <div class="modal-f">
+      <button class="btn danger" id="btnClearData">清空全部数据与打标</button>
+      <button class="btn primary" id="btnDoneUpload">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导出核对清单弹窗 -->
+<div class="overlay" id="exportModal">
+  <div class="modal" style="width:460px">
+    <div class="modal-h">
+      <b>📥 导出人工核对清单</b>
+      <button class="xbtn" id="btnCloseExport">✕</button>
+    </div>
+    <div class="modal-b">
+      <p style="font-size:12.5px;line-height:1.8;color:var(--dim);margin-bottom:12px" id="exportSummary"></p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn primary" id="btnDoExportJson">导出 JSON（可重新上传恢复进度）</button>
+        <button class="btn" id="btnDoExportCsv">导出 CSV（Excel 直接打开）</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// 命令行导出脚本会自动替换此占位符注入数据
+window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
+
+(function () {
+  "use strict";
+
+  const QC_CATEGORIES = [
+    "跨店/跨单误合并",
+    "错误拆分",
+    "错误未决",
+    "父指针指错",
+    "倒装顺序错",
+    "召回截断漏旧会话",
+    "其他"
+  ];
+
+  const PALETTE = [
+    "#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6",
+    "#06b6d4", "#ef4444", "#84cc16", "#f97316", "#14b8a6",
+    "#a855f7", "#eab308"
+  ];
+
+  const state = {
+    view: "threads", // "threads" | "timeline"
+    relations: [],
+    logs: [],
+    dates: [],
+    selectedDate: "all", // "all" | "YYYY-MM-DD"
+    relById: new Map(),
+    threads: [],
+    threadMap: new Map(),
+    traceByMsgId: new Map(), // messageId -> { log, decision }
+    batchByIndex: new Map(), // batchIndex -> log
+    selectedThreadId: null,
+    selectedMsgId: null,
+    sources: [],
+    marks: {}, // messageId(str) -> { status: "ok"|"bad"|"doubt", cats: [], note: "" }
+    qcSourceLabel: "",
+    storageKey: "wecom_relation_inspector_qc_default",
+    meta: {}
+  };
+
+  // ---------- 主题切换（默认始终深蓝 dark，可手动切换极暗 darker） ----------
+  function initTheme() {
+    applyTheme("dark");
+  }
+  function applyTheme(theme) {
+    const t = theme === "darker" ? "darker" : "dark";
+    document.documentElement.setAttribute("data-theme", t);
+    const btn = document.getElementById("btnTheme");
+    btn.textContent = t === "dark" ? "🌗" : "🌕";
+    btn.title = t === "dark" ? "当前：深蓝主题（点击切换极暗）" : "当前：极暗主题（点击切换深蓝）";
+  }
+
+  // ---------- 工具函数 ----------
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+  function colorForThread(tid) {
+    const n = Math.abs(Number(tid) || 0);
+    return PALETTE[n % PALETTE.length];
+  }
+  function unwrapExtendedJson(val) {
+    if (val == null) return val;
+    if (Array.isArray(val)) return val.map(unwrapExtendedJson);
+    if (typeof val === "object") {
+      if ("$numberLong" in val) return Number(val.$numberLong);
+      if ("$numberInt" in val) return Number(val.$numberInt);
+      if ("$numberDouble" in val) return Number(val.$numberDouble);
+      if ("$date" in val) {
+        const d = val.$date;
+        return typeof d === "object" && d && "$numberLong" in d ? new Date(Number(d.$numberLong)).toISOString() : String(d);
+      }
+      if ("$oid" in val) return String(val.$oid);
+      const out = {};
+      for (const [k, v] of Object.entries(val)) out[k] = unwrapExtendedJson(v);
+      return out;
+    }
+    return val;
+  }
+  function tryParseJson(v) {
+    if (typeof v !== "string") return v;
+    const s = v.trim();
+    if (!s || (s[0] !== "{" && s[0] !== "[")) return v;
+    try { return unwrapExtendedJson(JSON.parse(s)); } catch (_) { return v; }
+  }
+  function toIntOrNull(v) {
+    if (v === null || v === undefined || v === "" || v === "null" || v === "None") return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.trunc(n) : null;
+  }
+  function toBool(v) {
+    if (typeof v === "boolean") return v;
+    if (typeof v === "string") return v.toLowerCase() === "true" || v === "1";
+    return Boolean(v);
+  }
+  function unflattenRow(row) {
+    const out = {};
+    for (const [rawKey, rawVal] of Object.entries(row)) {
+      const key = String(rawKey || "").trim();
+      if (!key) continue;
+      const val = tryParseJson(unwrapExtendedJson(rawVal));
+      if (key.includes(".")) {
+        const parts = key.split(".");
+        let cur = out;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const p = parts[i];
+          if (typeof cur[p] !== "object" || cur[p] === null || Array.isArray(cur[p])) cur[p] = {};
+          cur = cur[p];
+        }
+        cur[parts[parts.length - 1]] = val;
+      } else {
+        out[key] = val;
+      }
+    }
+    return out;
+  }
+
+  // ---------- 纯前端离线 .xlsx 解析器（零外网依赖） ----------
+  async function inflateRaw(bytes) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("当前浏览器不支持 DecompressionStream，请升级 Chrome/Edge/Safari 或改传 JSON/JSONL");
+    }
+    const ds = new DecompressionStream("deflate-raw");
+    const writer = ds.writable.getWriter();
+    writer.write(bytes);
+    writer.close();
+    const res = new Response(ds.readable);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  async function unzipEntries(arrayBuffer) {
+    const view = new DataView(arrayBuffer);
+    const u8 = new Uint8Array(arrayBuffer);
+    // 查找 End of Central Directory (0x06054b50)
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65558); i--) {
+      if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error("无效的 .xlsx (ZIP) 文件格式");
+    const cdCount = view.getUint16(eocd + 10, true);
+    const cdOffset = view.getUint32(eocd + 16, true);
+
+    const files = new Map();
+    const dec = new TextDecoder("utf-8");
+    let pos = cdOffset;
+    for (let i = 0; i < cdCount; i++) {
+      if (view.getUint32(pos, true) !== 0x02014b50) break;
+      const method = view.getUint16(pos + 10, true);
+      const compSize = view.getUint32(pos + 20, true);
+      const nameLen = view.getUint16(pos + 28, true);
+      const extraLen = view.getUint16(pos + 30, true);
+      const commentLen = view.getUint16(pos + 32, true);
+      const localOffset = view.getUint32(pos + 42, true);
+      const name = dec.decode(u8.subarray(pos + 46, pos + 46 + nameLen));
+      pos += 46 + nameLen + extraLen + commentLen;
+
+      if (!name.endsWith(".xml")) continue;
+      const lNameLen = view.getUint16(localOffset + 26, true);
+      const lExtraLen = view.getUint16(localOffset + 28, true);
+      const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+      const raw = u8.subarray(dataStart, dataStart + compSize);
+      let contentBytes;
+      if (method === 0) contentBytes = raw;
+      else if (method === 8) contentBytes = await inflateRaw(raw);
+      else continue;
+      files.set(name, dec.decode(contentBytes));
+    }
+    return files;
+  }
+
+  function colLettersToIndex(ref) {
+    const m = /^([A-Z]+)/i.exec(ref || "");
+    if (!m) return -1;
+    let idx = 0;
+    const s = m[1].toUpperCase();
+    for (let i = 0; i < s.length; i++) idx = idx * 26 + (s.charCodeAt(i) - 64);
+    return idx - 1;
+  }
+
+  async function parseXlsxFile(arrayBuffer) {
+    const files = await unzipEntries(arrayBuffer);
+    const parser = new DOMParser();
+
+    // 读取 sharedStrings.xml
+    const shared = [];
+    const ssXml = files.get("xl/sharedStrings.xml");
+    if (ssXml) {
+      const doc = parser.parseFromString(ssXml, "application/xml");
+      const sis = doc.getElementsByTagName("si");
+      for (let i = 0; i < sis.length; i++) {
+        const ts = sis[i].getElementsByTagName("t");
+        let txt = "";
+        for (let j = 0; j < ts.length; j++) txt += ts[j].textContent || "";
+        shared.push(txt);
+      }
+    }
+
+    // 找到第一个工作表
+    let sheetXml = files.get("xl/worksheets/sheet1.xml");
+    if (!sheetXml) {
+      for (const [k, v] of files.entries()) {
+        if (k.startsWith("xl/worksheets/sheet") && k.endsWith(".xml")) {
+          sheetXml = v; break;
+        }
+      }
+    }
+    if (!sheetXml) throw new Error("未在 .xlsx 中找到工作表");
+
+    const sdoc = parser.parseFromString(sheetXml, "application/xml");
+    const rowNodes = sdoc.getElementsByTagName("row");
+    const matrix = [];
+    for (let i = 0; i < rowNodes.length; i++) {
+      const cells = rowNodes[i].getElementsByTagName("c");
+      const arr = [];
+      for (let j = 0; j < cells.length; j++) {
+        const c = cells[j];
+        const colIdx = colLettersToIndex(c.getAttribute("r"));
+        const t = c.getAttribute("t") || "";
+        let val = "";
+        if (t === "inlineStr") {
+          const ts = c.getElementsByTagName("t");
+          for (let k = 0; k < ts.length; k++) val += ts[k].textContent || "";
+        } else {
+          const vNode = c.getElementsByTagName("v")[0];
+          const rawV = vNode ? vNode.textContent : "";
+          if (t === "s") val = shared[Number(rawV)] ?? "";
+          else if (t === "b") val = rawV === "1";
+          else val = rawV;
+        }
+        if (colIdx >= 0) arr[colIdx] = val;
+        else arr.push(val);
+      }
+      if (arr.some(x => x !== undefined && x !== "")) matrix.push(arr);
+    }
+    if (matrix.length < 2) return [];
+    const headers = matrix[0].map(h => String(h || "").trim());
+    const rows = [];
+    for (let r = 1; r < matrix.length; r++) {
+      const obj = {};
+      let hasAny = false;
+      for (let c = 0; c < headers.length; c++) {
+        const h = headers[c];
+        if (!h) continue;
+        const v = matrix[r][c];
+        if (v !== undefined && v !== "") hasAny = true;
+        obj[h] = v === undefined ? null : v;
+      }
+      if (hasAny) rows.push(unflattenRow(obj));
+    }
+    return rows;
+  }
+
+  function parseJsonOrJsonl(text) {
+    const cleaned = text.replace(/^\uFEFF/, "").trim();
+    if (!cleaned) return [];
+    try {
+      const parsed = unwrapExtendedJson(JSON.parse(cleaned));
+      if (Array.isArray(parsed)) return parsed.map(unflattenRow);
+      if (parsed && typeof parsed === "object") {
+        if (parsed.__qcExport && parsed.marks) return parsed;
+        if (Array.isArray(parsed.relations) || Array.isArray(parsed.logs)) return parsed;
+        return [unflattenRow(parsed)];
+      }
+    } catch (_) {
+      // 回退 JSONL 逐行解析
+    }
+    const rows = [];
+    const lines = cleaned.split(/\r?\n/);
+    for (const line of lines) {
+      const s = line.trim();
+      if (!s) continue;
+      try {
+        rows.push(unflattenRow(unwrapExtendedJson(JSON.parse(s))));
+      } catch (_) {}
+    }
+    return rows;
+  }
+
+  function normalizeRelation(raw) {
+    const mid = toIntOrNull(raw.messageId ?? raw.message_id ?? raw.id);
+    if (mid == null) return null;
+    const tid = toIntOrNull(raw.threadId ?? raw.thread_id) ?? mid;
+    const pid = toIntOrNull(raw.parentMessageId ?? raw.parent_message_id);
+    return {
+      platformKey: String(raw.platformKey ?? raw.platform_key ?? ""),
+      groupId: String(raw.groupId ?? raw.group_id ?? ""),
+      messageId: mid,
+      threadId: tid,
+      parentMessageId: pid,
+      relationType: String(raw.relationType ?? raw.relation_type ?? "unresolved"),
+      thirdUserId: String(raw.thirdUserId ?? raw.third_user_id ?? ""),
+      userName: String(raw.userName ?? raw.user_name ?? ""),
+      type: toIntOrNull(raw.type) ?? 1,
+      content: String(raw.content ?? ""),
+      createTime: String(raw.createTime ?? raw.create_time ?? ""),
+      date: String(raw.date ?? String(raw.createTime ?? "").slice(0, 10)),
+      sendTime: String(raw.sendTime ?? raw.send_time ?? raw.createTime ?? ""),
+      sendTimeMil: toIntOrNull(raw.sendTimeMil ?? raw.send_time_mil) ?? 0
+    };
+  }
+
+  function normalizeLog(raw) {
+    const targetIdsRaw = tryParseJson(raw.targetIds);
+    const targetIds = Array.isArray(targetIdsRaw)
+      ? targetIdsRaw.map(toIntOrNull).filter(x => x != null)
+      : [];
+    const decisionsRaw = tryParseJson(raw.decisions);
+    const decisions = Array.isArray(decisionsRaw) ? decisionsRaw : [];
+    const llm = typeof raw.llm === "object" && raw.llm ? raw.llm : {};
+    const context = typeof raw.context === "object" && raw.context ? raw.context : {};
+    return {
+      stage: String(raw.stage ?? "relation"),
+      step: String(raw.step ?? "disentangle"),
+      platformKey: String(raw.platformKey ?? ""),
+      groupId: String(raw.groupId ?? ""),
+      date: String(raw.date ?? ""),
+      createTime: String(raw.createTime ?? ""),
+      targetIds,
+      llm,
+      context,
+      decisions
+    };
+  }
+
+  function detectDatasetKind(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return "unknown";
+    const sample = rows[0] || {};
+    if ("messageId" in sample && "relationType" in sample) return "relations";
+    if ("targetIds" in sample || ("decisions" in sample && ("llm" in sample || "stage" in sample))) return "logs";
+    if ("messageId" in sample && "threadId" in sample) return "relations";
+    return "unknown";
+  }
+
+  // ---------- 日期分组辅助 ----------
+  function getActiveRelations() {
+    if (state.selectedDate === "all") return state.relations;
+    return state.relations.filter(r => r.date === state.selectedDate);
+  }
+  function getActiveLogs() {
+    if (state.selectedDate === "all") return state.logs;
+    return state.logs.filter(l => l.date === state.selectedDate);
+  }
+  function isCrossDayMessage(m) {
+    if (m.parentMessageId != null) {
+      const p = state.relById.get(m.parentMessageId);
+      if (p && p.date && m.date && p.date !== m.date) return true;
+    }
+    const root = state.relById.get(m.threadId);
+    if (root && root.date && m.date && root.date !== m.date) return true;
+    return false;
+  }
+
+  // ---------- 数据重建索引 ----------
+  function rebuildState() {
+    // 1. 排序 relations 并提取日期大分组
+    state.relations.sort((a, b) => (a.sendTimeMil - b.sendTimeMil) || (a.messageId - b.messageId));
+    state.relById = new Map();
+    const dateSet = new Set();
+    for (const r of state.relations) {
+      state.relById.set(r.messageId, r);
+      if (r.date) dateSet.add(r.date);
+    }
+    state.dates = [...dateSet].sort();
+    if (state.dates.length === 0) {
+      state.selectedDate = "all";
+    } else if (state.selectedDate !== "all" && !dateSet.has(state.selectedDate)) {
+      state.selectedDate = state.dates[state.dates.length - 1];
+    } else if (state.dates.length === 1) {
+      state.selectedDate = state.dates[0];
+    }
+
+    // 2. 建立 messageId -> { log, decision } 与 batchIndex -> log
+    state.traceByMsgId = new Map();
+    state.batchByIndex = new Map();
+    const sortedLogs = [...state.logs].sort((a, b) => String(a.createTime).localeCompare(String(b.createTime)));
+    for (const log of sortedLogs) {
+      const bIdx = toIntOrNull(log.context && log.context.batchIndex);
+      if (bIdx != null) {
+        const key = state.dates.length > 1 ? `${log.date || ""}#${bIdx}` : String(bIdx);
+        state.batchByIndex.set(key, log);
+      }
+      const decMap = new Map();
+      for (const d of (log.decisions || [])) {
+        const mid = toIntOrNull(d.messageId);
+        if (mid != null) decMap.set(mid, d);
+      }
+      const allIds = new Set([...(log.targetIds || []), ...decMap.keys()]);
+      for (const mid of allIds) {
+        state.traceByMsgId.set(mid, { log, decision: decMap.get(mid) || null });
+      }
+    }
+
+    // 3. 按当前选中日期大分组聚合 threadId（保留跨天父消息可一键跳回前一天）
+    const activeRels = getActiveRelations();
+    state.threadMap = new Map();
+    for (const r of activeRels) {
+      const tid = r.threadId;
+      if (!state.threadMap.has(tid)) {
+        state.threadMap.set(tid, {
+          threadId: tid,
+          messages: [],
+          isUnresolved: r.relationType === "unresolved",
+          isCrossDay: false,
+          hasDowngraded: false,
+          hasColdRecall: false,
+          hasSplit: false
+        });
+      }
+      const g = state.threadMap.get(tid);
+      g.messages.push(r);
+      if (r.relationType !== "unresolved") g.isUnresolved = false;
+      if (isCrossDayMessage(r)) g.isCrossDay = true;
+      const tr = state.traceByMsgId.get(r.messageId);
+      if (tr) {
+        if (tr.decision && toBool(tr.decision.downgraded)) g.hasDowngraded = true;
+        if (tr.log && tr.log.context) {
+          if (Array.isArray(tr.log.context.coldRecalledIds) && tr.log.context.coldRecalledIds.includes(tid)) {
+            g.hasColdRecall = true;
+          }
+          if (Number(tr.log.context.splitCount || 0) > 0) g.hasSplit = true;
+        }
+      }
+    }
+    state.threads = [...state.threadMap.values()].sort((a, b) => {
+      const ma = a.messages[0], mb = b.messages[0];
+      return (ma.sendTimeMil - mb.sendTimeMil) || (a.threadId - b.threadId);
+    });
+
+    // 4. 加载对应群的 localStorage 打标（按 platformKey + groupId 共享，跨天不丢）
+    if (state.relations.length > 0) {
+      const first = state.relations[0];
+      state.storageKey = `wecom_rel_qc::${first.platformKey}::${first.groupId}`;
+      loadMarksFromStorage();
+    }
+
+    // 5. 更新批次下拉选项（仅当前日期大分组的批次）
+    const batchSel = document.getElementById("fTlBatch");
+    const curBatch = batchSel.value;
+    batchSel.innerHTML = '<option value="all">全部批次</option>';
+    const activeBatchNums = new Set();
+    for (const log of getActiveLogs()) {
+      const bIdx = toIntOrNull(log.context && log.context.batchIndex);
+      if (bIdx != null) activeBatchNums.add(bIdx);
+    }
+    const batchNums = [...activeBatchNums].sort((a, b) => a - b);
+    for (const n of batchNums) {
+      const opt = document.createElement("option");
+      opt.value = String(n);
+      opt.textContent = `批次 #${n}`;
+      batchSel.appendChild(opt);
+    }
+    if (batchNums.map(String).includes(curBatch)) batchSel.value = curBatch;
+
+    if (state.selectedThreadId != null && !state.threadMap.has(state.selectedThreadId)) {
+      state.selectedThreadId = null;
+    }
+    if (state.selectedThreadId == null && state.threads.length > 0) {
+      state.selectedThreadId = state.threads[0].threadId;
+    }
+    if (state.selectedMsgId != null && !state.relById.has(state.selectedMsgId)) {
+      state.selectedMsgId = null;
+    }
+
+    renderAll();
+  }
+
+  // ---------- 人工打标持久化 ----------
+  function loadMarksFromStorage() {
+    try {
+      const raw = localStorage.getItem(state.storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          state.marks = Object.assign({}, parsed, state.marks);
+        }
+      }
+    } catch (_) {}
+  }
+  function saveMarksToStorage() {
+    try {
+      localStorage.setItem(state.storageKey, JSON.stringify(state.marks));
+    } catch (_) {}
+  }
+  function getMark(mid) {
+    return state.marks[String(mid)] || null;
+  }
+  function setMark(mid, patch) {
+    const key = String(mid);
+    const cur = state.marks[key] || { status: "", cats: [], note: "" };
+    const next = Object.assign({}, cur, patch);
+    if (!next.status && (!next.cats || next.cats.length === 0) && !next.note) {
+      delete state.marks[key];
+    } else {
+      state.marks[key] = next;
+    }
+    saveMarksToStorage();
+    renderHeaderStats();
+    renderThreadList();
+    if (state.view === "threads") renderThreadDetail();
+    else renderTimeline();
+    renderTracePanel();
+    renderSourceList();
+  }
+  function threadQcSummary(thread) {
+    let bad = 0, doubt = 0, ok = 0;
+    for (const m of thread.messages) {
+      const mk = getMark(m.messageId);
+      if (!mk) continue;
+      if (mk.status === "bad") bad++;
+      else if (mk.status === "doubt") doubt++;
+      else if (mk.status === "ok") ok++;
+    }
+    return { bad, doubt, ok };
+  }
+
+  // ---------- 渲染：日期大分组下拉（左侧会话栏 & 时间线顶栏同步） ----------
+  function renderDateBar() {
+    const counts = new Map();
+    for (const r of state.relations) counts.set(r.date, (counts.get(r.date) || 0) + 1);
+    const options = state.dates.length === 0
+      ? '<option value="all">全部日期</option>'
+      : [
+          ...state.dates.map(d => `<option value="${esc(d)}">📅 ${esc(d)} (${counts.get(d) || 0})</option>`),
+          ...(state.dates.length > 1 ? [`<option value="all">📅 全部 (${state.relations.length})</option>`] : [])
+        ].join("");
+    for (const id of ["fThreadDate", "fTlDate"]) {
+      const sel = document.getElementById(id);
+      if (!sel) continue;
+      sel.innerHTML = options;
+      sel.value = state.selectedDate;
+    }
+  }
+
+  // ---------- 渲染：顶部统计（与主 Tab 零重复，点击精确对应结果条数） ----------
+  function renderHeaderStats() {
+    const activeRels = getActiveRelations();
+    const activeLogs = getActiveLogs();
+    document.getElementById("cntThreads").textContent = String(state.threads.length);
+    document.getElementById("cntMsgs").textContent = String(activeRels.length);
+
+    let unresCnt = 0, downCnt = 0, totalTok = 0;
+    const activeIds = new Set();
+    for (const r of activeRels) {
+      activeIds.add(String(r.messageId));
+      if (r.relationType === "unresolved") unresCnt++;
+      const tr = state.traceByMsgId.get(r.messageId);
+      if (tr && tr.decision && toBool(tr.decision.downgraded)) downCnt++;
+    }
+    const coldThreadCnt = state.threads.filter(t => t.hasColdRecall).length;
+    for (const l of activeLogs) {
+      if (l.llm && l.llm.usage) totalTok += Number(l.llm.usage.totalTokens || 0);
+    }
+    const markEntries = Object.entries(state.marks).filter(([k]) => activeIds.has(k));
+    const badCnt = markEntries.filter(([, m]) => m.status === "bad" || m.status === "doubt").length;
+    const markedCnt = markEntries.filter(([, m]) => m.status).length;
+
+    const sub = state.relations.length > 0
+      ? `${state.relations[0].platformKey || "-"} / ${state.relations[0].groupId || "-"}`
+      : "支持上传 .xlsx / .json / .jsonl 或命令行一键导出";
+    document.getElementById("brandSub").textContent = sub;
+
+    const curMode = getActiveStatMode();
+    document.getElementById("headerStats").innerHTML = `
+      <button class="hs click ${curMode === "unresolved" ? "active" : ""}" data-stat-jump="unresolved" title="点击筛选未决，再点一次恢复全部"><span class="sdot amber"></span><span class="lb">未决</span><b>${unresCnt}</b></button>
+      <button class="hs click ${curMode === "downgraded" ? "active" : ""}" data-stat-jump="downgraded" title="点击筛选低置信度熔断，再点一次恢复全部"><span class="sdot red"></span><span class="lb">熔断</span><b>${downCnt}</b></button>
+      <button class="hs click ${curMode === "cold" ? "active" : ""}" data-stat-jump="cold" title="点击筛选冷池捞回，再点一次恢复全部"><span class="sdot purple"></span><span class="lb">冷捞</span><b>${coldThreadCnt}</b></button>
+      <button class="hs click ${curMode === "qc_issue" ? "active" : ""}" data-stat-jump="qc_issue" title="点击筛选人工核对有误/待确认，再点一次恢复全部"><span class="sdot green"></span><span class="lb">核对</span><b>${markedCnt}${badCnt ? `(${badCnt}疑)` : ""}</b></button>
+      <div class="hs" title="共 ${activeLogs.length} 批分析日志，合计 ${totalTok} tokens"><span class="lb">Tok</span><b>${totalTok ? (totalTok / 1000).toFixed(1) + "k" : "0"}</b></div>
+    `;
+  }
+
+  function getActiveStatMode() {
+    if (state.view === "timeline") {
+      const rel = document.getElementById("fTlRel").value;
+      const qc = document.getElementById("fTlQc").value;
+      if (rel === "unresolved" && qc === "all") return "unresolved";
+      if (rel === "all" && (qc === "downgraded" || qc === "cold" || qc === "qc_issue")) return qc;
+      return "";
+    }
+    const ft = document.getElementById("fThreadType").value;
+    if (ft === "unresolved" || ft === "downgraded" || ft === "cold") return ft;
+    if (ft === "qc_bad") return "qc_issue";
+    return "";
+  }
+
+  // ---------- 渲染：左栏会话组列表 ----------
+  function renderThreadList() {
+    const box = document.getElementById("threadList");
+    const q = (document.getElementById("qThread").value || "").trim().toLowerCase();
+    const filter = document.getElementById("fThreadType").value;
+
+    const filtered = state.threads.filter(t => {
+      if (filter === "multi" && (t.isUnresolved || t.messages.length < 2)) return false;
+      if (filter === "single" && (t.isUnresolved || t.messages.length !== 1)) return false;
+      if (filter === "unresolved" && !t.isUnresolved) return false;
+      if (filter === "crossday" && !t.isCrossDay) return false;
+      if (filter === "downgraded" && !t.hasDowngraded) return false;
+      if (filter === "cold" && !t.hasColdRecall) return false;
+      if (filter === "qc_bad") {
+        const qs = threadQcSummary(t);
+        if (qs.bad + qs.doubt === 0) return false;
+      }
+      if (q) {
+        if (String(t.threadId).includes(q)) return true;
+        return t.messages.some(m => {
+          const tr = state.traceByMsgId.get(m.messageId);
+          const reason = tr && tr.decision && tr.decision.reason ? tr.decision.reason : "";
+          return (
+            String(m.messageId).includes(q) ||
+            m.content.toLowerCase().includes(q) ||
+            m.userName.toLowerCase().includes(q) ||
+            m.thirdUserId.toLowerCase().includes(q) ||
+            reason.toLowerCase().includes(q)
+          );
+        });
+      }
+      return true;
+    });
+
+    document.getElementById("threadStat").textContent = `${filtered.length} / ${state.threads.length} 组`;
+
+    if (filtered.length === 0) {
+      box.innerHTML = `<div class="empty-box"><div class="big">📭</div>${state.relations.length ? "无匹配会话组" : "请先点击右上角「＋ 上传数据」"}</div>`;
+      return;
+    }
+
+    const html = filtered.map(t => {
+      const first = t.messages[0];
+      const last = t.messages[t.messages.length - 1];
+      const color = t.isUnresolved ? "var(--dim2)" : colorForThread(t.threadId);
+      const qs = threadQcSummary(t);
+      const sel = t.threadId === state.selectedThreadId ? "sel" : "";
+      const timeRange = first.sendTime.slice(11, 19) + (t.messages.length > 1 ? " ~ " + last.sendTime.slice(11, 19) : "");
+      return `
+        <div class="tcard ${sel}" data-tid="${t.threadId}" style="border-left-color:${color}">
+          <div class="tcard-top">
+            <span class="tid">T:${t.threadId}</span>
+            ${t.isUnresolved ? '<span class="tag unresolved">未决</span>' : `<span class="tag root">${t.messages.length} 条</span>`}
+            ${t.isCrossDay ? '<span class="tag supplement">跨天</span>' : ""}
+            ${t.hasDowngraded ? '<span class="tag bad">熔断</span>' : ""}
+            ${t.hasColdRecall ? '<span class="tag info">冷捞</span>' : ""}
+            ${t.hasSplit ? '<span class="tag warn">拆批</span>' : ""}
+            ${qs.bad ? `<span class="tag bad">❌${qs.bad}</span>` : ""}
+            ${qs.doubt ? `<span class="tag warn">⚠️${qs.doubt}</span>` : ""}
+            ${!qs.bad && !qs.doubt && qs.ok ? `<span class="tag ok">✅${qs.ok}</span>` : ""}
+          </div>
+          <div class="tcard-prev">${esc(first.content || "[空消息]")}</div>
+          <div class="tcard-meta">
+            <span>${esc(first.userName || first.thirdUserId || "未知")}</span>
+            <span>·</span>
+            <span style="font-family:var(--mono)">${esc(timeRange)}</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+    box.innerHTML = html;
+  }
+
+  // ---------- 渲染：消息卡片（公共） ----------
+  function renderMessageCard(m, opts) {
+    const tr = state.traceByMsgId.get(m.messageId);
+    const dec = tr ? tr.decision : null;
+    const log = tr ? tr.log : null;
+    const mk = getMark(m.messageId);
+    const color = m.relationType === "unresolved" ? "var(--dim2)" : colorForThread(m.threadId);
+
+    const classes = ["mcard"];
+    if (m.messageId === state.selectedMsgId) classes.push("sel");
+    if (opts.isSibling) classes.push("sibling");
+    if (opts.isParent) classes.push("is-parent");
+
+    const bIdx = log && log.context ? log.context.batchIndex : null;
+    const qcTag = mk && mk.status === "bad" ? '<span class="tag bad">❌ 有误</span>'
+      : mk && mk.status === "doubt" ? '<span class="tag warn">⚠️ 待确认</span>'
+      : mk && mk.status === "ok" ? '<span class="tag ok">✅ 正常</span>' : "";
+
+    const parentHtml = m.parentMessageId != null
+      ? `<button class="link-id pid-btn" data-jump-msg="${m.parentMessageId}" title="点击定位父消息 (parentMessageId)">↳ P:${m.parentMessageId}</button>`
+      : "";
+
+    const reasonHtml = dec && (dec.reason || toBool(dec.downgraded))
+      ? `<div class="m-reason">
+          ${dec.confidence ? `<span class="tag ${dec.confidence === "LOW" ? "bad" : dec.confidence === "MEDIUM" ? "warn" : "ok"}">${esc(dec.confidence)}</span>` : ""}
+          ${dec.review ? `
+            <div class="downgrade-box" style="border-color:rgba(96,165,250,.4);background:rgba(59,130,246,.08)">
+              <b>🔍 定向复核：${esc(dec.review.verdict || "-")} ${dec.review.applied ? "(已生效)" : "(校验未过已丢弃)"}</b><br>
+              依据：${esc(dec.review.reason || "-")}<br>
+              ${dec.review.before && dec.review.after && (dec.review.before.action !== dec.review.after.action || dec.review.before.parentMessageId !== dec.review.after.parentMessageId)
+                ? `变更：<code>${esc(dec.review.before.action)}(P:${dec.review.before.parentMessageId ?? "null"})</code> → <code>${esc(dec.review.after.action)}(P:${dec.review.after.parentMessageId ?? "null"})</code><br>` : ""}
+              ${Array.isArray(dec.review.closedThreadIds) && dec.review.closedThreadIds.length
+                ? `顺带关单：${dec.review.closedThreadIds.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}">T:${tid}</button>`).join(" ")}` : ""}
+            </div>
+          ` : ""}
+          ${toBool(dec.downgraded) ? `<span class="tag bad">熔断(原↳ P:${esc(dec.originalParentMessageId)})</span>` : ""}
+          <span><b>依据：</b>${esc(dec.reason || "（无 reason）")}</span>
+        </div>`
+      : "";
+
+    return `
+      <div class="${classes.join(" ")}" data-mid="${m.messageId}" style="border-left-color:${color}">
+        <div class="m-body">
+          <div class="m-meta">
+            <span class="who">${esc(m.userName || m.thirdUserId || "未知")}</span>
+            <button class="link-id" data-locate-tl="${m.messageId}" title="点击在完整时间线定位此消息 (messageId)">M:${m.messageId}</button>
+            <span class="tag ${esc(m.relationType)}">${esc(m.relationType)}</span>
+            <button class="link-id tid-btn" data-jump-thread="${m.threadId}" title="点击查看所属会话组 (threadId)">T:${m.threadId}</button>
+            ${parentHtml}
+            ${isCrossDayMessage(m) ? '<span class="tag supplement" title="关联到其他日期的消息，点击 P: 或 T: 可跨天跳转">跨天</span>' : ""}
+            ${bIdx != null ? `<span class="tag mono" style="background:var(--panel3);color:var(--dim)">批#${bIdx}</span>` : ""}
+            ${qcTag}
+            <span class="time">${esc(m.sendTime || m.createTime)}</span>
+          </div>
+          <div class="m-content">${esc(m.content || (m.type === 3 ? "[图片]" : "[空]"))}</div>
+          ${reasonHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- 渲染：会话组详情 ----------
+  function renderThreadDetail() {
+    const head = document.getElementById("threadDetailHead");
+    const body = document.getElementById("threadDetailBody");
+    const thread = state.threadMap.get(state.selectedThreadId);
+    if (!thread) {
+      head.innerHTML = '<span class="tb-stat">请选择左侧会话组</span>';
+      body.innerHTML = '<div class="empty-box"><div class="big">🧵</div>选择左侧会话组查看消息链</div>';
+      return;
+    }
+
+    const selMsg = state.relById.get(state.selectedMsgId);
+    const parentId = selMsg ? selMsg.parentMessageId : null;
+    const fullCount = state.relations.filter(r => r.threadId === thread.threadId).length;
+    const isPartialCrossDay = state.selectedDate !== "all" && fullCount > thread.messages.length;
+    head.innerHTML = `
+      <span class="tid" style="font-size:13.5px">会话 T:${thread.threadId}</span>
+      <span class="tag ${thread.isUnresolved ? "unresolved" : "root"}">${thread.messages.length} 条消息</span>
+      ${isPartialCrossDay ? `<button class="btn sm primary" data-jump-thread="${thread.threadId}">🔗 展开跨天完整会话 (共${fullCount}条)</button>` : ""}
+      ${thread.hasDowngraded ? '<span class="tag bad">含低置信度熔断</span>' : ""}
+      ${thread.hasColdRecall ? '<span class="tag info">含冷池捞回</span>' : ""}
+      <span class="tb-stat" style="margin-left:auto">点击任意消息可在右侧查看 Trace 与打标</span>
+    `;
+
+    body.innerHTML = thread.messages.map(m => renderMessageCard(m, {
+      isParent: parentId != null && m.messageId === parentId,
+      showLocateBtn: true
+    })).join("");
+  }
+
+  // ---------- 渲染：完整群聊时间线 ----------
+  function renderTimeline() {
+    const body = document.getElementById("timelineBody");
+    const q = (document.getElementById("qTimeline").value || "").trim().toLowerCase();
+    const relFilter = document.getElementById("fTlRel").value;
+    const batchFilter = document.getElementById("fTlBatch").value;
+    const qcFilter = document.getElementById("fTlQc").value;
+
+    const selMsg = state.relById.get(state.selectedMsgId);
+    const selTid = selMsg ? selMsg.threadId : null;
+    const selParentId = selMsg ? selMsg.parentMessageId : null;
+
+    const activeRels = getActiveRelations();
+    const filtered = activeRels.filter(m => {
+      if (relFilter !== "all" && m.relationType !== relFilter) return false;
+      const tr = state.traceByMsgId.get(m.messageId);
+      if (batchFilter !== "all") {
+        const bIdx = tr && tr.log && tr.log.context ? String(tr.log.context.batchIndex) : "";
+        if (bIdx !== batchFilter) return false;
+      }
+      if (qcFilter !== "all") {
+        const mk = getMark(m.messageId);
+        if (qcFilter === "downgraded") {
+          if (!(tr && tr.decision && toBool(tr.decision.downgraded))) return false;
+        } else if (qcFilter === "cold") {
+          const t = state.threadMap.get(m.threadId);
+          if (!(t && t.hasColdRecall)) return false;
+        } else if (qcFilter === "qc_issue") {
+          if (!mk || (mk.status !== "bad" && mk.status !== "doubt")) return false;
+        } else if (qcFilter === "unmarked") {
+          if (mk && mk.status) return false;
+        } else {
+          if (!mk || mk.status !== qcFilter) return false;
+        }
+      }
+      if (q) {
+        const reason = tr && tr.decision && tr.decision.reason ? tr.decision.reason : "";
+        if (
+          !String(m.messageId).includes(q) &&
+          !String(m.threadId).includes(q) &&
+          !m.content.toLowerCase().includes(q) &&
+          !m.userName.toLowerCase().includes(q) &&
+          !reason.toLowerCase().includes(q)
+        ) return false;
+      }
+      return true;
+    });
+
+    document.getElementById("tlStat").textContent = `${filtered.length} / ${activeRels.length} 条`;
+
+    if (filtered.length === 0) {
+      body.innerHTML = `<div class="empty-box"><div class="big">💬</div>${state.relations.length ? "当前筛选无匹配消息" : "请先点击右上角「＋ 上传数据」"}</div>`;
+      return;
+    }
+
+    body.innerHTML = filtered.map(m => renderMessageCard(m, {
+      isSibling: selTid != null && m.threadId === selTid && m.messageId !== state.selectedMsgId && m.relationType !== "unresolved",
+      isParent: selParentId != null && m.messageId === selParentId,
+      showLocateBtn: false
+    })).join("");
+  }
+
+  // ---------- 渲染：右侧常驻 Trace & 打标面板 ----------
+  function renderTracePanel() {
+    const headMeta = document.getElementById("traceHeadMeta");
+    const body = document.getElementById("traceBody");
+    const m = state.relById.get(state.selectedMsgId);
+    if (!m) {
+      headMeta.textContent = "点击左侧消息查看";
+      body.innerHTML = '<div class="empty-box"><div class="big">👈</div>点击任意消息卡片<br>即可在此查看 LLM 判断理由、召回现场与人工打标</div>';
+      return;
+    }
+
+    headMeta.textContent = `M:${m.messageId}`;
+    const mk = getMark(m.messageId) || { status: "", cats: [], note: "" };
+    const tr = state.traceByMsgId.get(m.messageId);
+    const dec = tr ? tr.decision : null;
+    const log = tr ? tr.log : null;
+
+    // 1. 人工打标卡
+    const catsHtml = QC_CATEGORIES.map(cat => {
+      const on = (mk.cats || []).includes(cat) ? "on" : "";
+      return `<span class="qc-cat ${on}" data-qc-cat="${esc(cat)}">${esc(cat)}</span>`;
+    }).join("");
+
+    const qcCard = `
+      <div class="card">
+        <div class="card-h">🏷 人工核对打标 <span class="tb-stat" style="margin-left:auto">自动保存</span></div>
+        <div class="card-b">
+          <div class="qc-btns">
+            <button class="qc-btn ${mk.status === "ok" ? "on-ok" : ""}" data-qc-status="ok">✅ 正常</button>
+            <button class="qc-btn ${mk.status === "bad" ? "on-bad" : ""}" data-qc-status="bad">❌ 有误</button>
+            <button class="qc-btn ${mk.status === "doubt" ? "on-doubt" : ""}" data-qc-status="doubt">⚠️ 待确认</button>
+          </div>
+          <div class="qc-cats">${catsHtml}</div>
+          <textarea class="qc-note" id="qcNoteInput" placeholder="填写核对备注（如：应挂到 #170122331，跨店误合并…）">${esc(mk.note || "")}</textarea>
+        </div>
+      </div>
+    `;
+
+    // 2. 若无分析日志
+    if (!log) {
+      body.innerHTML = qcCard + `
+        <div class="card">
+          <div class="card-h">📋 分析日志 (message_analysis_logs)</div>
+          <div class="card-b" style="color:var(--dim)">
+            未找到 <code>#${m.messageId}</code> 对应的分析日志。<br>
+            请点击右上角「＋ 上传数据」补充上传 <code>message_analysis_logs</code> 的 .xlsx / .json / .jsonl 文件。
+          </div>
+        </div>
+      `;
+      bindQcNoteInput(m.messageId);
+      return;
+    }
+
+    // 3. 本条决策卡
+    const decCard = dec ? `
+      <div class="card">
+        <div class="card-h">
+          🎯 本条模型决策
+          ${dec.route ? `<span class="tag info" style="margin-left:6px">${esc(dec.route)}${dec.routeReason ? "·" + esc(dec.routeReason) : ""}</span>` : ""}
+          <span class="tag ${dec.confidence === "LOW" ? "bad" : dec.confidence === "MEDIUM" ? "warn" : "ok"}" style="margin-left:auto">${esc(dec.confidence || "-")}</span>
+        </div>
+        <div class="card-b">
+          <div class="kv-grid">
+            <div class="kv-item"><div class="k">action / relationType</div><div class="v mono">${esc(dec.action)} / ${esc(dec.relationType)}</div></div>
+            <div class="kv-item"><div class="k">parentMessageId</div><div class="v">${dec.parentMessageId != null ? `<button class="link-id pid-btn" data-jump-msg="${dec.parentMessageId}">↳ P:${dec.parentMessageId}</button>` : "null"}</div></div>
+            <div class="kv-item"><div class="k">closeSignal</div><div class="v mono">${esc(dec.closeSignal || "NONE")}</div></div>
+            <div class="kv-item"><div class="k">threadId</div><div class="v"><button class="link-id tid-btn" data-jump-thread="${m.threadId}">T:${m.threadId}</button></div></div>
+          </div>
+          <div class="reason-box"><b>判断依据 (reason)：</b>\n${esc(dec.reason || "（未返回 reason）")}</div>
+          ${dec.review ? `
+            <div class="downgrade-box" style="border-color:rgba(96,165,250,.4);background:rgba(59,130,246,.08)">
+              <b>🔍 定向复核：${esc(dec.review.verdict || "-")} ${dec.review.applied ? "(已生效)" : "(校验未过已丢弃)"}</b><br>
+              依据：${esc(dec.review.reason || "-")}<br>
+              ${dec.review.before && dec.review.after && (dec.review.before.action !== dec.review.after.action || dec.review.before.parentMessageId !== dec.review.after.parentMessageId)
+                ? `变更：<code>${esc(dec.review.before.action)}(P:${dec.review.before.parentMessageId ?? "null"})</code> → <code>${esc(dec.review.after.action)}(P:${dec.review.after.parentMessageId ?? "null"})</code><br>` : ""}
+              ${Array.isArray(dec.review.closedThreadIds) && dec.review.closedThreadIds.length
+                ? `顺带关单：${dec.review.closedThreadIds.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}">T:${tid}</button>`).join(" ")}` : ""}
+            </div>
+          ` : ""}
+          ${toBool(dec.downgraded) ? `
+            <div class="downgrade-box">
+              <b>⚠️ 触发低置信度熔断降级</b><br>
+              原始动作：<code>${esc(dec.originalAction || "-")}</code>，原始预测父消息：
+              ${dec.originalParentMessageId != null ? `<button class="link-id pid-btn" data-jump-msg="${dec.originalParentMessageId}">↳ P:${dec.originalParentMessageId}</button>` : "无"}
+            </div>
+          ` : ""}
+        </div>
+      </div>
+    ` : "";
+
+    // 4. 批次与 LLM 指标卡
+    const llm = log.llm || {};
+    const usage = llm.usage || {};
+    const ctx = log.context || {};
+    const llmCard = `
+      <div class="card">
+        <div class="card-h">
+          🤖 所属批次 &amp; LLM 指标
+          ${ctx.batchIndex != null ? `<span class="tag info" style="margin-left:auto">批次 #${ctx.batchIndex} (${ctx.batchSize || (log.targetIds || []).length}条)</span>` : ""}
+        </div>
+        <div class="card-b">
+          <div class="kv-grid">
+            <div class="kv-item"><div class="k">模型</div><div class="v mono">${esc(llm.model || "-")}</div></div>
+            <div class="kv-item"><div class="k">耗时 / 拆批</div><div class="v mono">${llm.latencyMs != null ? llm.latencyMs + "ms" : "-"} / 拆${ctx.splitCount || 0}次</div></div>
+            <div class="kv-item"><div class="k">发起时间</div><div class="v mono">${esc(llm.startTime || "-")}</div></div>
+            <div class="kv-item"><div class="k">完成时间</div><div class="v mono">${esc(llm.endTime || "-")}</div></div>
+            <div class="kv-item"><div class="k">Token (P / C / T)</div><div class="v mono">${usage.promptTokens || 0} / ${usage.completionTokens || 0} / ${usage.totalTokens || 0}</div></div>
+            <div class="kv-item"><div class="k">思考模式</div><div class="v mono">${llm.enableThinking === true ? "开启" : llm.enableThinking === false ? "关闭" : "-"}</div></div>
+          </div>
+          ${log.reviewLlm ? `
+            <div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:11px;color:var(--dim)">
+              <b>🔍 本批定向复核：</b>
+              目标 ${log.reviewLlm.targetCount || 0} 条 (生效 ${log.reviewLlm.appliedCount || 0} / 丢弃 ${log.reviewLlm.droppedCount || 0}) ·
+              耗时 ${log.reviewLlm.latencyMs || 0}ms · Token ${log.reviewLlm.totalTokens || 0} ·
+              手册 ${esc((log.reviewLlm.manuals || []).join(", ") || "-")}
+              ${log.reviewLlm.error ? `<div style="color:var(--red);margin-top:4px">错误：${esc(log.reviewLlm.error)}</div>` : ""}
+            </div>
+          ` : ""}
+          ${llm.reasoningContent ? `
+            <details class="thinking">
+              <summary>🧠 展开原生思考链 (reasoningContent, ${llm.reasoningContent.length} 字)</summary>
+              <pre>${esc(llm.reasoningContent)}</pre>
+            </details>
+          ` : ""}
+        </div>
+      </div>
+    `;
+
+    // 5. 召回现场卡
+    const keptIds = Array.isArray(ctx.hotPoolKeptIds) ? ctx.hotPoolKeptIds : [];
+    const dropped = Array.isArray(ctx.hotPoolDropped) ? ctx.hotPoolDropped : [];
+    const coldIds = Array.isArray(ctx.coldRecalledIds) ? ctx.coldRecalledIds : [];
+    const overlapIds = Array.isArray(ctx.overlapIds) ? ctx.overlapIds : [];
+    const snapList = Array.isArray(ctx.hotPoolSnapshot) ? ctx.hotPoolSnapshot : [];
+    const snapMap = new Map(snapList.map(s => [Number(s.threadId), s]));
+    const fmtHotChip = (tid) => {
+      const sn = snapMap.get(Number(tid));
+      if (!sn) return `<button class="link-id" data-jump-thread="${tid}">T:${tid}</button>`;
+      const stShort = sn.status === "RESOLVED_COOLING" ? "COOL" : (sn.status === "IN_PROGRESS" ? "IN_PROG" : (sn.status === "COLD_RECALLED" ? "COLD" : sn.status));
+      const idleTxt = sn.idleMinutes != null ? `${sn.idleMinutes}m` : "-";
+      const ageTxt = sn.ageMinutes != null ? `${sn.ageMinutes}m` : "-";
+      const title = `状态: ${sn.status} | 静默: ${idleTxt} | 存活: ${ageTxt}`;
+      return `<button class="link-id" data-jump-thread="${tid}" title="${esc(title)}">T:${tid} <span style="opacity:.75;font-size:10px">${esc(stShort)} ${idleTxt}/${ageTxt}</span></button>`;
+    };
+
+    const recallCard = `
+      <div class="card">
+        <div class="card-h">🧲 批次召回现场</div>
+        <div class="card-b">
+          <div class="kv-grid" style="margin-bottom:8px">
+            <div class="kv-item"><div class="k">热池总数 / 保留</div><div class="v mono">${ctx.hotPoolTotal ?? keptIds.length} / ${keptIds.length}</div></div>
+            <div class="kv-item"><div class="k">批前 TTL 过期</div><div class="v mono">${ctx.ttlExpiredCount ?? 0} 个</div></div>
+          </div>
+          <div style="margin-top:6px">
+            <div style="font-size:11px;color:var(--dim)">被 BM25 截断丢弃 (${dropped.length})：</div>
+            <div class="id-chips">
+              ${dropped.length ? dropped.map(d => `<button class="link-id drop" data-jump-thread="${d.threadId}" title="点击跳转查看该会话">T:${d.threadId} (${d.score})</button>`).join("") : '<span style="color:var(--dim2);font-size:11px">无截断</span>'}
+            </div>
+          </div>
+          <div style="margin-top:8px">
+            <div style="font-size:11px;color:var(--dim)">24h 冷池捞回 (${coldIds.length})：</div>
+            <div class="id-chips">
+              ${coldIds.length ? coldIds.map(tid => `<button class="link-id cold" data-jump-thread="${tid}">T:${tid}</button>`).join("") : '<span style="color:var(--dim2);font-size:11px">无</span>'}
+            </div>
+          </div>
+          <div style="margin-top:8px">
+            <div style="font-size:11px;color:var(--dim)">热池保留 (${keptIds.length})${snapList.length ? " · 状态 静默/存活" : ""}：</div>
+            <div class="id-chips">
+              ${keptIds.slice(0, 40).map(fmtHotChip).join("")}
+            </div>
+          </div>
+          <div style="margin-top:8px">
+            <div style="font-size:11px;color:var(--dim)">Overlap 前文 (${overlapIds.length})：</div>
+            <div class="id-chips">
+              ${overlapIds.map(mid => `<button class="link-id" data-jump-msg="${mid}">M:${mid}</button>`).join("")}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // 6. 整批全部决策明细 + 原始 JSON（默认折叠，按需展开）
+    const batchDecs = Array.isArray(log.decisions) ? log.decisions : [];
+    const batchAllCard = `
+      <div class="card">
+        <div class="card-h">📑 本批完整日志（点击展开）</div>
+        <div class="card-b">
+          <details class="thinking">
+            <summary style="color:var(--blue)">📋 展开本批全部决策明细 (${batchDecs.length} 条)</summary>
+            <div style="margin-top:6px;max-height:360px;overflow:auto">
+              ${batchDecs.map(d => `
+                <div class="batch-dec-row ${Number(d.messageId) === m.messageId ? "cur" : ""}" data-jump-msg="${d.messageId}">
+                  <div class="batch-dec-top">
+                    <span style="font-family:var(--mono);font-weight:700;color:var(--blue)">M:${d.messageId}</span>
+                    <span class="tag ${esc(d.relationType || "unresolved")}">${esc(d.relationType || d.action)}</span>
+                    ${d.parentMessageId != null ? `<span style="font-family:var(--mono);color:var(--amber-tx)">↳ P:${d.parentMessageId}</span>` : ""}
+                    <span class="tag ${d.confidence === "LOW" ? "bad" : d.confidence === "MEDIUM" ? "warn" : "ok"}">${esc(d.confidence || "-")}</span>
+                    ${toBool(d.downgraded) ? '<span class="tag bad">熔断</span>' : ""}
+                  </div>
+                  <div class="batch-dec-reason">${esc(d.reason || "（无 reason）")}</div>
+                </div>
+              `).join("")}
+            </div>
+          </details>
+          <details class="thinking" style="margin-top:8px">
+            <summary style="color:var(--dim)">{ } 查看原始分析日志 JSON</summary>
+            <div style="margin-top:6px;display:flex;justify-content:flex-end">
+              <button class="btn sm" id="btnCopyTraceJson">📋 复制 JSON</button>
+            </div>
+            <pre id="rawTraceJson">${esc(JSON.stringify(log, null, 2))}</pre>
+          </details>
+        </div>
+      </div>
+    `;
+
+    body.innerHTML = qcCard + decCard + llmCard + recallCard + batchAllCard;
+    bindQcNoteInput(m.messageId);
+    const copyBtn = document.getElementById("btnCopyTraceJson");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", () => {
+        navigator.clipboard.writeText(JSON.stringify(log, null, 2))
+          .then(() => showToast("已复制原始分析日志 JSON"))
+          .catch(() => showToast("复制失败，请手动选中复制"));
+      });
+    }
+  }
+
+  function bindQcNoteInput(mid) {
+    const input = document.getElementById("qcNoteInput");
+    if (!input) return;
+    let timer = null;
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const key = String(mid);
+        const cur = state.marks[key] || { status: "", cats: [], note: "" };
+        cur.note = input.value;
+        if (!cur.status && (!cur.cats || cur.cats.length === 0) && !cur.note) delete state.marks[key];
+        else state.marks[key] = cur;
+        saveMarksToStorage();
+      }, 250);
+    });
+  }
+
+  function renderAll() {
+    renderDateBar();
+    renderHeaderStats();
+    renderThreadList();
+    renderThreadDetail();
+    renderTimeline();
+    renderTracePanel();
+    renderSourceList();
+  }
+
+  // ---------- 视图切换与跳转定位 ----------
+  function switchView(v) {
+    state.view = v;
+    document.getElementById("tabThreads").classList.toggle("active", v === "threads");
+    document.getElementById("tabTimeline").classList.toggle("active", v === "timeline");
+    document.getElementById("viewThreads").classList.toggle("show", v === "threads");
+    document.getElementById("viewTimeline").classList.toggle("show", v === "timeline");
+    if (v === "threads") renderThreadDetail();
+    else renderTimeline();
+    renderHeaderStats();
+  }
+
+  function scrollAndFlash(containerId, mid) {
+    requestAnimationFrame(() => {
+      const box = document.getElementById(containerId);
+      const el = box && box.querySelector(`.mcard[data-mid="${mid}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.classList.remove("flash");
+        void el.offsetWidth;
+        el.classList.add("flash");
+      }
+    });
+  }
+
+  function jumpToMessage(mid, targetView) {
+    const m = state.relById.get(Number(mid));
+    if (!m) {
+      showToast(`当前数据中未找到消息 M:${mid}`);
+      return;
+    }
+    let crossed = false;
+    if (state.selectedDate !== "all" && m.date && m.date !== state.selectedDate) {
+      state.selectedDate = m.date;
+      crossed = true;
+      rebuildState();
+    }
+    state.selectedMsgId = m.messageId;
+    state.selectedThreadId = m.threadId;
+    const v = targetView || state.view;
+    if (v === "timeline") {
+      document.getElementById("qTimeline").value = "";
+      document.getElementById("fTlRel").value = "all";
+      document.getElementById("fTlBatch").value = "all";
+      document.getElementById("fTlQc").value = "all";
+      switchView("timeline");
+      scrollAndFlash("timelineBody", m.messageId);
+    } else {
+      switchView("threads");
+      renderThreadList();
+      renderThreadDetail();
+      scrollAndFlash("threadDetailBody", m.messageId);
+    }
+    renderTracePanel();
+    if (crossed) showToast(`已跨天跳转至 ${m.date} (M:${m.messageId})`);
+  }
+
+  function jumpToThread(tid) {
+    const id = Number(tid);
+    const allInThread = state.relations.filter(r => r.threadId === id);
+    if (allInThread.length === 0) {
+      showToast(`当前数据中未找到会话 T:${id}`);
+      return;
+    }
+    const threadDates = new Set(allInThread.map(r => r.date).filter(Boolean));
+    let toastMsg = "";
+    if (state.selectedDate !== "all" && threadDates.size > 1) {
+      state.selectedDate = "all";
+      rebuildState();
+      toastMsg = `已展开跨天完整会话 T:${id}（共 ${allInThread.length} 条）`;
+    } else if (!state.threadMap.has(id)) {
+      const targetDate = allInThread[0].date;
+      if (targetDate && state.selectedDate !== "all" && targetDate !== state.selectedDate) {
+        state.selectedDate = targetDate;
+        rebuildState();
+        toastMsg = `已跨天跳转至 ${targetDate} (T:${id})`;
+      }
+    }
+    state.selectedThreadId = id;
+    const t = state.threadMap.get(id);
+    if (t && t.messages.length > 0 && (!state.selectedMsgId || !t.messages.some(m => m.messageId === state.selectedMsgId))) {
+      state.selectedMsgId = t.messages[0].messageId;
+    }
+    switchView("threads");
+    renderThreadList();
+    renderThreadDetail();
+    renderTracePanel();
+    if (toastMsg) showToast(toastMsg);
+  }
+
+  // ---------- 文件上传处理 ----------
+  function renderSourceList() {
+    const box = document.getElementById("srcList");
+    const markCount = Object.values(state.marks).filter(m => m && (m.status || m.note || (m.cats && m.cats.length))).length;
+    const rows = state.sources
+      .filter(s => s.kind !== "qc")
+      .map(s => `
+        <div class="src-row">
+          <span class="tag ${s.kind === "relations" ? "ok" : "info"}">${esc(s.label)}</span>
+          <b style="flex:1;word-break:break-all">${esc(s.name)}</b>
+          <span style="color:var(--dim);font-family:var(--mono)">${s.count} 条</span>
+        </div>
+      `);
+
+    if (markCount > 0) {
+      const label = state.qcSourceLabel || "当前群本地缓存 / 手动打标";
+      rows.push(`
+        <div class="src-row">
+          <span class="tag warn">核对打标</span>
+          <b style="flex:1;word-break:break-all">${esc(label)}</b>
+          <span style="color:var(--dim);font-family:var(--mono)">${markCount} 条</span>
+          <button class="btn sm danger" id="btnClearMarksOnly" title="仅清空核对打标，保留关系与分析日志">清空打标</button>
+        </div>
+      `);
+    }
+
+    if (rows.length === 0) {
+      box.innerHTML = '<div style="font-size:11.5px;color:var(--dim);text-align:center;padding:8px">尚未上传文件</div>';
+      return;
+    }
+    box.innerHTML = rows.join("");
+  }
+
+  async function handleFiles(fileList) {
+    // 若同一次多选同时拖入关系表与日志表，先处理关系表（触发同日双清），再处理日志表
+    const parsedItems = [];
+    for (const file of Array.from(fileList)) {
+      try {
+        let parsed;
+        if (file.name.toLowerCase().endsWith(".xlsx")) {
+          const buf = await file.arrayBuffer();
+          parsed = await parseXlsxFile(buf);
+        } else {
+          const text = await file.text();
+          parsed = parseJsonOrJsonl(text);
+        }
+        parsedItems.push({ file, parsed });
+      } catch (err) {
+        console.error(err);
+        showToast(`解析失败 (${file.name})：${err.message}`);
+      }
+    }
+
+    const rank = item => {
+      const p = item.parsed;
+      if (p && !Array.isArray(p) && p.__qcExport) return 3;
+      const k = Array.isArray(p) ? detectDatasetKind(p) : "bundle";
+      return k === "relations" ? 0 : k === "bundle" ? 1 : 2;
+    };
+    parsedItems.sort((a, b) => rank(a) - rank(b));
+
+    for (const { file, parsed } of parsedItems) {
+      if (parsed && !Array.isArray(parsed) && parsed.__qcExport && parsed.marks) {
+        const existingCnt = Object.keys(state.marks).length;
+        const incomingCnt = Object.keys(parsed.marks).length;
+        let mode = "overwrite";
+        if (existingCnt > 0) {
+          const replaceAll = confirm(
+            `当前已有 ${existingCnt} 条核对打标，即将导入 ${incomingCnt} 条（${file.name}）。\n\n` +
+            `• 点「确定」：清空旧打标并覆盖为新文件（推荐，避免旧版残留）\n` +
+            `• 点「取消」：保留旧打标并合并追加`
+          );
+          mode = replaceAll ? "overwrite" : "merge";
+        }
+        if (mode === "overwrite") {
+          state.marks = Object.assign({}, parsed.marks);
+        } else {
+          Object.assign(state.marks, parsed.marks);
+        }
+        state.qcSourceLabel = file.name;
+        saveMarksToStorage();
+        showToast(
+          mode === "overwrite"
+            ? `已覆盖导入核对打标 ${incomingCnt} 条`
+            : `已合并导入核对打标 ${incomingCnt} 条`
+        );
+        continue;
+      }
+      if (parsed && !Array.isArray(parsed) && (Array.isArray(parsed.relations) || Array.isArray(parsed.logs))) {
+        if (Array.isArray(parsed.relations)) mergeRelations(parsed.relations, file.name);
+        if (Array.isArray(parsed.logs)) mergeLogs(parsed.logs, file.name);
+        continue;
+      }
+
+      const kind = detectDatasetKind(parsed);
+      if (kind === "relations") {
+        mergeRelations(parsed, file.name);
+      } else if (kind === "logs") {
+        mergeLogs(parsed, file.name);
+      } else {
+        showToast(`无法识别文件类型：${file.name}`);
+      }
+    }
+    rebuildState();
+  }
+
+  function mergeRelations(rows, sourceName) {
+    const incoming = rows.map(normalizeRelation).filter(Boolean);
+    const incomingDates = new Set(incoming.map(r => r.date).filter(Boolean));
+    const existingDates = new Set(state.relations.map(r => r.date).filter(Boolean));
+    const overwrittenDates = [...incomingDates].filter(d => existingDates.has(d));
+
+    // 同日重传：连同该日旧 relations、旧 logs 与旧打标一起清空再覆盖，杜绝新旧错配
+    if (overwrittenDates.length > 0) {
+      const dropSet = new Set(overwrittenDates);
+      for (const r of state.relations) {
+        if (dropSet.has(r.date)) delete state.marks[String(r.messageId)];
+      }
+      saveMarksToStorage();
+      state.relations = state.relations.filter(r => !dropSet.has(r.date));
+      state.logs = state.logs.filter(l => !dropSet.has(l.date));
+    }
+
+    const byId = new Map(state.relations.map(r => [r.messageId, r]));
+    for (const r of incoming) byId.set(r.messageId, r);
+    state.relations = [...byId.values()];
+    if (incomingDates.size > 0) {
+      state.selectedDate = [...incomingDates].sort().pop();
+    }
+    state.sources.push({ name: sourceName, kind: "relations", label: "messagerelation", count: incoming.length });
+    if (overwrittenDates.length > 0) {
+      showToast(`已覆盖 ${overwrittenDates.join(",")} 的旧关系与旧日志，载入 ${incoming.length} 条`);
+    } else {
+      showToast(`已加载 messagerelation ${incoming.length} 条`);
+    }
+  }
+
+  function mergeLogs(rows, sourceName) {
+    const incoming = rows.map(normalizeLog).filter(l => l.targetIds.length > 0 || l.decisions.length > 0);
+    const incomingDates = new Set(incoming.map(l => l.date).filter(Boolean));
+    const existingLogDates = new Set(state.logs.map(l => l.date).filter(Boolean));
+    const overwrittenDates = [...incomingDates].filter(d => existingLogDates.has(d));
+
+    if (overwrittenDates.length > 0) {
+      const dropSet = new Set(overwrittenDates);
+      state.logs = state.logs.filter(l => !dropSet.has(l.date));
+    }
+    state.logs = state.logs.concat(incoming);
+    state.sources.push({ name: sourceName, kind: "logs", label: "analysis_logs", count: incoming.length });
+    if (overwrittenDates.length > 0) {
+      showToast(`已覆盖 ${overwrittenDates.join(",")} 的旧日志，载入 ${incoming.length} 批`);
+    } else {
+      showToast(`已加载 message_analysis_logs ${incoming.length} 批`);
+    }
+  }
+
+  // ---------- 导出人工核对清单 ----------
+  function buildQcExportRows() {
+    const rows = [];
+    for (const [midStr, mk] of Object.entries(state.marks)) {
+      if (!mk.status && !mk.note && (!mk.cats || !mk.cats.length)) continue;
+      const mid = Number(midStr);
+      const m = state.relById.get(mid);
+      const tr = state.traceByMsgId.get(mid);
+      const dec = tr ? tr.decision : null;
+      rows.push({
+        messageId: mid,
+        threadId: m ? m.threadId : null,
+        relationType: m ? m.relationType : "",
+        parentMessageId: m ? m.parentMessageId : null,
+        sendTime: m ? m.sendTime : "",
+        userName: m ? m.userName : "",
+        content: m ? m.content : "",
+        llmReason: dec ? (dec.reason || "") : "",
+        downgraded: dec ? toBool(dec.downgraded) : false,
+        qcStatus: mk.status,
+        qcCategories: (mk.cats || []).join("|"),
+        qcNote: mk.note || ""
+      });
+    }
+    return rows;
+  }
+
+  function downloadBlob(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // ---------- 事件绑定 ----------
+  function bindEvents() {
+    document.getElementById("btnTheme").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "dark";
+      applyTheme(cur === "dark" ? "darker" : "dark");
+    });
+
+    document.getElementById("tabThreads").addEventListener("click", () => switchView("threads"));
+    document.getElementById("tabTimeline").addEventListener("click", () => switchView("timeline"));
+
+    document.getElementById("qThread").addEventListener("input", renderThreadList);
+    document.getElementById("fThreadType").addEventListener("change", () => { renderThreadList(); renderHeaderStats(); });
+    for (const id of ["fThreadDate", "fTlDate"]) {
+      document.getElementById(id).addEventListener("change", e => {
+        state.selectedDate = e.target.value;
+        state.selectedThreadId = null;
+        rebuildState();
+      });
+    }
+    document.getElementById("qTimeline").addEventListener("input", renderTimeline);
+    document.getElementById("fTlRel").addEventListener("change", () => { renderTimeline(); renderHeaderStats(); });
+    document.getElementById("fTlBatch").addEventListener("change", renderTimeline);
+    document.getElementById("fTlQc").addEventListener("change", () => { renderTimeline(); renderHeaderStats(); });
+
+    // 委托点击事件
+    document.addEventListener("click", e => {
+      if (e.target.closest("#btnClearMarksOnly")) {
+        if (!confirm("确定仅清空当前群的核对打标记录？（已加载的关系与分析日志会保留）")) return;
+        state.marks = {};
+        state.qcSourceLabel = "";
+        try { localStorage.removeItem(state.storageKey); } catch (_) {}
+        renderAll();
+        showToast("已清空核对打标（数据已保留）");
+        return;
+      }
+
+      const statBtn = e.target.closest("[data-stat-jump]");
+      if (statBtn) {
+        const mode = statBtn.dataset.statJump;
+        const isSame = getActiveStatMode() === mode;
+        if (state.view === "timeline") {
+          document.getElementById("qTimeline").value = "";
+          document.getElementById("fTlBatch").value = "all";
+          if (isSame) {
+            document.getElementById("fTlRel").value = "all";
+            document.getElementById("fTlQc").value = "all";
+          } else {
+            document.getElementById("fTlRel").value = mode === "unresolved" ? "unresolved" : "all";
+            document.getElementById("fTlQc").value = mode === "unresolved" ? "all" : mode;
+          }
+          renderTimeline();
+        } else {
+          document.getElementById("qThread").value = "";
+          document.getElementById("fThreadType").value = isSame
+            ? "all"
+            : (mode === "qc_issue" ? "qc_bad" : mode);
+          renderThreadList();
+        }
+        renderHeaderStats();
+        return;
+      }
+
+      const tcard = e.target.closest(".tcard");
+      if (tcard) {
+        state.selectedThreadId = Number(tcard.dataset.tid);
+        const t = state.threadMap.get(state.selectedThreadId);
+        if (t && t.messages.length) state.selectedMsgId = t.messages[0].messageId;
+        renderThreadList();
+        renderThreadDetail();
+        renderTracePanel();
+        return;
+      }
+
+      const jumpMsg = e.target.closest("[data-jump-msg]");
+      if (jumpMsg) {
+        e.stopPropagation();
+        jumpToMessage(jumpMsg.dataset.jumpMsg);
+        return;
+      }
+
+      const jumpThread = e.target.closest("[data-jump-thread]");
+      if (jumpThread) {
+        e.stopPropagation();
+        jumpToThread(jumpThread.dataset.jumpThread);
+        return;
+      }
+
+      const locTl = e.target.closest("[data-locate-tl]");
+      if (locTl) {
+        e.stopPropagation();
+        jumpToMessage(locTl.dataset.locateTl, "timeline");
+        return;
+      }
+
+      const locTh = e.target.closest("[data-locate-thread]");
+      if (locTh) {
+        e.stopPropagation();
+        jumpToMessage(locTh.dataset.locateMsg, "threads");
+        return;
+      }
+
+      const qcBtn = e.target.closest("[data-qc-status]");
+      if (qcBtn && state.selectedMsgId != null) {
+        const st = qcBtn.dataset.qcStatus;
+        const cur = getMark(state.selectedMsgId);
+        setMark(state.selectedMsgId, { status: cur && cur.status === st ? "" : st });
+        return;
+      }
+
+      const qcCat = e.target.closest("[data-qc-cat]");
+      if (qcCat && state.selectedMsgId != null) {
+        const cat = qcCat.dataset.qcCat;
+        const cur = getMark(state.selectedMsgId) || { status: "bad", cats: [], note: "" };
+        const cats = new Set(cur.cats || []);
+        if (cats.has(cat)) cats.delete(cat); else cats.add(cat);
+        setMark(state.selectedMsgId, { status: cur.status || "bad", cats: [...cats] });
+        return;
+      }
+
+      const mcard = e.target.closest(".mcard");
+      if (mcard) {
+        state.selectedMsgId = Number(mcard.dataset.mid);
+        const m = state.relById.get(state.selectedMsgId);
+        if (m) state.selectedThreadId = m.threadId;
+        if (state.view === "threads") renderThreadDetail();
+        else renderTimeline();
+        renderTracePanel();
+      }
+    });
+
+    // 上传弹窗
+    const uploadModal = document.getElementById("uploadModal");
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    document.getElementById("btnUpload").addEventListener("click", () => uploadModal.classList.add("show"));
+    document.getElementById("btnCloseUpload").addEventListener("click", () => uploadModal.classList.remove("show"));
+    document.getElementById("btnDoneUpload").addEventListener("click", () => uploadModal.classList.remove("show"));
+    dropzone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", e => { handleFiles(e.target.files); fileInput.value = ""; });
+    dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.classList.add("hover"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("hover"));
+    dropzone.addEventListener("drop", e => {
+      e.preventDefault();
+      dropzone.classList.remove("hover");
+      if (e.dataTransfer && e.dataTransfer.files) handleFiles(e.dataTransfer.files);
+    });
+    document.getElementById("btnClearData").addEventListener("click", () => {
+      if (!confirm("确定清空当前所有数据与人工打标记录吗？")) return;
+      state.relations = [];
+      state.logs = [];
+      state.sources = [];
+      state.marks = {};
+      state.qcSourceLabel = "";
+      state.selectedMsgId = null;
+      state.selectedThreadId = null;
+      try { localStorage.removeItem(state.storageKey); } catch (_) {}
+      rebuildState();
+      showToast("已清空全部数据与打标");
+    });
+
+    // 导出弹窗
+    const exportModal = document.getElementById("exportModal");
+    document.getElementById("btnExportQc").addEventListener("click", () => {
+      const rows = buildQcExportRows();
+      const bad = rows.filter(r => r.qcStatus === "bad").length;
+      const doubt = rows.filter(r => r.qcStatus === "doubt").length;
+      const ok = rows.filter(r => r.qcStatus === "ok").length;
+      document.getElementById("exportSummary").innerHTML =
+        `当前共打标 <b>${rows.length}</b> 条消息（✅ 正常 ${ok} ｜ ❌ 有误 ${bad} ｜ ⚠️ 待确认 ${doubt}）。`;
+      exportModal.classList.add("show");
+    });
+    document.getElementById("btnCloseExport").addEventListener("click", () => exportModal.classList.remove("show"));
+    document.getElementById("btnDoExportJson").addEventListener("click", () => {
+      const payload = {
+        __qcExport: true,
+        exportedAt: new Date().toISOString(),
+        marks: state.marks,
+        rows: buildQcExportRows()
+      };
+      downloadBlob("relation_qc_report.json", JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
+      exportModal.classList.remove("show");
+      showToast("已导出 JSON 核对清单");
+    });
+    document.getElementById("btnDoExportCsv").addEventListener("click", () => {
+      const rows = buildQcExportRows();
+      const headers = ["messageId","threadId","relationType","parentMessageId","sendTime","userName","content","llmReason","downgraded","qcStatus","qcCategories","qcNote"];
+      const csvCell = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+      const lines = [headers.join(","), ...rows.map(r => headers.map(h => csvCell(r[h])).join(","))];
+      downloadBlob("relation_qc_report.csv", "\uFEFF" + lines.join("\n"), "text/csv;charset=utf-8");
+      exportModal.classList.remove("show");
+      showToast("已导出 CSV 核对清单");
+    });
+  }
+
+  // ---------- 启动 ----------
+  initTheme();
+  bindEvents();
+  if (window.__INITIAL_DATA__ && typeof window.__INITIAL_DATA__ === "object") {
+    const init = window.__INITIAL_DATA__;
+    if (Array.isArray(init.relations) && init.relations.length) {
+      mergeRelations(init.relations, "MongoDB导出(messagerelation)");
+    }
+    if (Array.isArray(init.logs) && init.logs.length) {
+      mergeLogs(init.logs, "MongoDB导出(message_analysis_logs)");
+    }
+    rebuildState();
+  } else {
+    renderAll();
+  }
+})();
+</script>
+</body>
+</html>
