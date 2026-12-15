@@ -6,12 +6,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 @dataclass(frozen=True)
 class RelationMessage:
-    """精确映射 messagerelation 集合的 14 个只读字段。"""
+    """精确映射 messagerelation 集合的只读字段（threadIds 支持 1 对多归属）。"""
 
     platform_key: str
     group_id: str
     message_id: int
-    thread_id: int
+    thread_ids: Tuple[int, ...]
     parent_message_id: Optional[int]
     relation_type: str
     session_id: Optional[int]
@@ -27,19 +27,31 @@ class RelationMessage:
     def is_staff(self) -> bool:
         return bool(self.user_name.strip())
 
+    @property
+    def primary_thread_id(self) -> Optional[int]:
+        return self.thread_ids[0] if self.thread_ids else None
+
     @classmethod
     def from_document(cls, doc: Dict[str, Any]) -> "RelationMessage":
         raw_session = doc.get("sessionId")
         session_id = int(raw_session) if raw_session is not None and raw_session != "" else None
         raw_parent = doc.get("parentMessageId")
         parent_id = int(raw_parent) if raw_parent is not None else None
+        rel_type = str(doc.get("relationType", ""))
+        raw_tids = doc.get("threadIds")
+        if isinstance(raw_tids, (list, tuple)):
+            thread_ids = tuple(int(x) for x in raw_tids if x is not None)
+        elif doc.get("threadId") is not None and rel_type != "unresolved":
+            thread_ids = (int(doc["threadId"]),)
+        else:
+            thread_ids = ()
         return cls(
             platform_key=str(doc.get("platformKey", "")),
             group_id=str(doc.get("groupId", "")),
             message_id=int(doc["messageId"]),
-            thread_id=int(doc["threadId"]),
+            thread_ids=thread_ids,
             parent_message_id=parent_id,
-            relation_type=str(doc.get("relationType", "")),
+            relation_type=rel_type,
             session_id=session_id,
             third_user_id=str(doc.get("thirdUserId", "")),
             user_name=str(doc.get("userName", "") or ""),

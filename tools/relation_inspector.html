@@ -85,6 +85,9 @@ body {
   color: var(--tx);
   font-size: 13px;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
 }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 6px; }
@@ -94,24 +97,29 @@ input, select, textarea { font-family: inherit; }
 
 /* Header */
 header {
-  height: 54px;
+  min-height: 54px;
+  flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 0 14px;
+  gap: 6px 10px;
+  padding: 6px 14px;
   background: var(--hdr-bg);
   color: var(--hdr-tx);
   border-bottom: 1px solid #00000025;
   position: relative;
   z-index: 30;
 }
-.brand { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.brand { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; }
 .brand .logo {
-  width: 28px; height: 28px; border-radius: 8px;
+  width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
   background: #ffffff22; display: flex; align-items: center; justify-content: center; font-size: 15px;
 }
 .brand h1 { font-size: 14px; font-weight: 700; white-space: nowrap; }
-.brand .sub { font-size: 10.5px; opacity: .82; white-space: nowrap; }
+.brand .sub {
+  font-size: 10.5px; opacity: .82; white-space: nowrap;
+  max-width: 230px; overflow: hidden; text-overflow: ellipsis;
+}
 
 .vtabs { display: flex; gap: 4px; flex: 0 0 auto; margin-left: 4px; }
 .vtab {
@@ -153,8 +161,8 @@ header {
 .hbtn.primary:hover { background: #eff6ff; }
 
 .header-stats {
-  margin-left: auto; display: flex; gap: 5px; align-items: center;
-  font-size: 11px; white-space: nowrap; flex-shrink: 0;
+  margin-left: auto; display: flex; flex-wrap: wrap; gap: 5px; align-items: center;
+  font-size: 11px; white-space: nowrap;
 }
 .hs {
   background: #ffffff1c; padding: 3px 8px; border-radius: 8px;
@@ -174,7 +182,7 @@ header {
 .hs b { font-size: 12px; font-weight: 700; font-family: var(--mono); }
 
 /* Main Layout */
-.app-shell { display: flex; flex-direction: column; height: calc(100vh - 54px); }
+.app-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 main { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .workspace { flex: 1; display: flex; min-width: 0; height: 100%; }
 .view-pane { flex: 1; display: none; min-width: 0; height: 100%; }
@@ -257,6 +265,7 @@ main { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .tag.bad { background: var(--red-bg); color: var(--red-tx); border-color: rgba(224, 74, 58, .32); }
 .tag.warn { background: var(--amber-bg); color: var(--amber-tx); border-color: rgba(242, 182, 60, .28); }
 .tag.ok { background: var(--green-bg); color: var(--green-tx); border-color: rgba(47, 191, 143, .26); }
+.tag.star { background: rgba(56, 189, 248, .16); color: #7dd3fc; border-color: rgba(56, 189, 248, .44); }
 .tag.info { background: var(--blue-bg); color: var(--blue-tx); border-color: rgba(85, 163, 242, .26); }
 .tag.mono { font-family: var(--mono); }
 
@@ -379,12 +388,13 @@ details.thinking pre {
 .batch-dec-reason { color: var(--dim); line-height: 1.5; word-break: break-word; }
 
 /* QC Controls */
-.qc-btns { display: flex; gap: 6px; margin-bottom: 8px; }
+.qc-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .qc-btn {
-  flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line2);
-  background: var(--panel); color: var(--dim); font-size: 11.5px; font-weight: 700;
+  flex: 1; min-width: 70px; padding: 6px 5px; border-radius: 8px; border: 1px solid var(--line2);
+  background: var(--panel); color: var(--dim); font-size: 11px; font-weight: 700; white-space: nowrap;
 }
 .qc-btn:hover { border-color: var(--tx); color: var(--tx); }
+.qc-btn.on-star { background: rgba(56, 189, 248, .18); border-color: #38bdf8; color: #7dd3fc; }
 .qc-btn.on-ok { background: var(--green-bg); border-color: var(--green); color: var(--green-tx); }
 .qc-btn.on-bad { background: var(--red-bg); border-color: var(--red); color: var(--red-tx); }
 .qc-btn.on-doubt { background: var(--amber-bg); border-color: var(--amber); color: var(--amber-tx); }
@@ -449,6 +459,96 @@ details.thinking pre {
   box-shadow: 0 8px 24px var(--shadow);
 }
 .toast.show { opacity: 1; }
+
+/* Dashboard View */
+.dash-wrap {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 36px;
+  display: block; max-width: 1360px; width: 100%; margin: 0 auto;
+}
+.dash-wrap > * + * { margin-top: 14px; }
+.dash-sec-title {
+  font-size: 12px; font-weight: 700; color: var(--dim); letter-spacing: .3px;
+  display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+}
+.dash-sec-title .subnote { font-weight: 400; font-size: 11px; opacity: .8; }
+.dash-fold { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.dash-fold > summary {
+  padding: 10px 14px; font-size: 12px; font-weight: 700; color: var(--tx); letter-spacing: .3px;
+  display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; user-select: none;
+  background: var(--panel); transition: background .15s;
+}
+.dash-fold > summary::-webkit-details-marker { display: none; }
+.dash-fold > summary::before {
+  content: "▸"; display: inline-block; color: var(--dim); font-size: 11px;
+  transition: transform .15s ease;
+}
+.dash-fold[open] > summary { background: var(--panel2); border-bottom: 1px solid var(--line); }
+.dash-fold[open] > summary::before { transform: rotate(90deg); color: var(--accent); }
+.dash-fold > summary:hover { background: var(--panel2); }
+.dash-fold > summary .subnote { font-weight: 400; font-size: 11px; color: var(--dim); }
+.dash-fold .dash-table-box { border: 0; border-radius: 0; max-height: 360px; overflow-y: auto; }
+.dash-fold .dash-table thead th { position: sticky; top: 0; z-index: 1; }
+.dash-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.dash-grid-6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1100px) {
+  .dash-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.dash-card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 5px;
+}
+.dash-card.click { cursor: pointer; transition: border-color .15s, background .15s; }
+.dash-card.click:hover { border-color: var(--accent); background: var(--panel2); }
+.dash-card .k { font-size: 11px; color: var(--dim); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.dash-card .v { font-size: 21px; font-weight: 800; font-family: var(--mono); color: var(--tx); line-height: 1.2; }
+.dash-card .v.ok { color: var(--green); }
+.dash-card .v.star { color: #38bdf8; }
+.dash-card .v.warn { color: var(--amber); }
+.dash-card .v.bad { color: var(--red); }
+.dash-card .v.purple { color: var(--purple-tx); }
+.dash-card .meta { font-size: 11px; color: var(--dim); line-height: 1.45; }
+.dash-bar {
+  height: 7px; border-radius: 4px; overflow: hidden; background: var(--panel3);
+  display: flex; margin-top: 4px;
+}
+.dash-bar > span { height: 100%; display: block; }
+.dash-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--dim); margin-top: 4px; }
+.dash-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.dash-qc-banner {
+  background: var(--panel); border: 1px dashed var(--line2); border-radius: 10px;
+  padding: 9px 14px; font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 8px;
+}
+.dash-cat-row { display: flex; align-items: center; gap: 10px; font-size: 12px; margin-top: 5px; }
+.dash-cat-row .nm { width: 120px; flex-shrink: 0; color: var(--tx); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-cat-row .track { flex: 1; height: 7px; background: var(--panel3); border-radius: 4px; overflow: hidden; }
+.dash-cat-row .fill { height: 100%; background: var(--red); border-radius: 4px; }
+.dash-cat-row .num { width: 52px; text-align: right; font-family: var(--mono); color: var(--dim); font-size: 11.5px; }
+.dash-table-box {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+}
+.dash-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.dash-table th {
+  text-align: left; padding: 8px 12px; background: var(--panel2); color: var(--dim);
+  font-weight: 600; font-size: 11px; border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.dash-table td {
+  padding: 8px 12px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 12px; white-space: nowrap;
+}
+.dash-table tbody tr:last-child td { border-bottom: 0; }
+.dash-table tbody tr.click { cursor: pointer; }
+.dash-table tbody tr.click:hover { background: var(--panel2); }
+.dash-table th.num, .dash-table td.num { text-align: right; }
+.dash-table td.wrap {
+  white-space: normal; font-family: inherit; max-width: 480px; line-height: 1.45; word-break: break-word;
+}
+.dash-pill {
+  display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+}
+.dash-pill.ok { background: #10b98122; color: #34d399; }
+.dash-pill.star { background: #38bdf822; color: #7dd3fc; }
+.dash-pill.warn { background: #f59e0b22; color: #fbbf24; }
+.dash-pill.bad { background: #ef444422; color: #f87171; }
 </style>
 </head>
 <body>
@@ -461,12 +561,13 @@ details.thinking pre {
     </div>
   </div>
   <div class="vtabs">
-    <button class="vtab active" id="tabThreads">🧵 按会话组 <span class="cnt" id="cntThreads">0</span></button>
+    <button class="vtab active" id="tabDashboard">📊 统计看板</button>
+    <button class="vtab" id="tabThreads">🧵 按会话组 <span class="cnt" id="cntThreads">0</span></button>
     <button class="vtab" id="tabTimeline">💬 完整时间线 <span class="cnt" id="cntMsgs">0</span></button>
   </div>
   <div class="hdr-actions">
     <button class="hbtn primary" id="btnUpload">＋ 上传数据</button>
-    <button class="hbtn" id="btnExportQc">📥 导出核对清单</button>
+    <button class="hbtn" id="btnExportQc" title="一键导出自带全部数据与人工打标的单文件 HTML">💾 导出 HTML</button>
     <button class="hbtn" id="btnTheme" title="切换深蓝 / 极暗主题" style="padding:5px 8px;font-size:13px">🌗</button>
   </div>
   <div class="header-stats" id="headerStats"></div>
@@ -476,7 +577,7 @@ details.thinking pre {
 <main>
   <div class="workspace">
     <!-- 视图 1：按会话组 -->
-    <div class="view-pane show" id="viewThreads">
+    <div class="view-pane" id="viewThreads">
       <div class="col-threads">
         <div class="toolbar">
           <div class="tb-search">
@@ -485,6 +586,7 @@ details.thinking pre {
           </div>
         </div>
         <div class="toolbar" style="border-top:0;padding-top:4px">
+          <select class="tb-select" id="fThreadGroup" title="按群切换" style="display:none;max-width:190px"></select>
           <select class="tb-select" id="fThreadDate" title="按日期大分组切换"></select>
           <select class="tb-select" id="fThreadType">
             <option value="all">全部会话组</option>
@@ -494,7 +596,13 @@ details.thinking pre {
             <option value="crossday">仅跨天会话</option>
             <option value="downgraded">含低置信度熔断</option>
             <option value="cold">含冷池捞回</option>
+            <option value="qc_star">人工：仅标记 (⭐)</option>
+            <option value="qc_ok">人工标为正常 (✅)</option>
             <option value="qc_bad">人工标为有误/待确认</option>
+            <option value="qc_only_bad">人工：仅有误 (❌)</option>
+            <option value="qc_only_doubt">人工：仅待确认 (⚠️)</option>
+            <option value="qc_marked">含任意人工打标</option>
+            <option value="qc_unmarked">尚未打标</option>
           </select>
           <span class="tb-stat" id="threadStat" style="margin-left:auto">0 组</span>
         </div>
@@ -516,6 +624,7 @@ details.thinking pre {
             <span class="ico">🔍</span>
             <input id="qTimeline" placeholder="搜 messageId / threadId / 正文 / 发送人">
           </div>
+          <select class="tb-select" id="fTlGroup" title="按群切换" style="display:none;max-width:210px"></select>
           <select class="tb-select" id="fTlDate" title="按日期大分组切换"></select>
           <select class="tb-select" id="fTlRel">
             <option value="all">全部关系类型</option>
@@ -535,6 +644,7 @@ details.thinking pre {
             <option value="qc_issue">人工：有误/待确认</option>
             <option value="bad">人工：仅有误</option>
             <option value="doubt">人工：仅待确认</option>
+            <option value="star">人工：仅标记 (⭐)</option>
             <option value="ok">人工：正常</option>
             <option value="unmarked">未打标</option>
           </select>
@@ -544,8 +654,20 @@ details.thinking pre {
       </div>
     </div>
 
+    <!-- 视图 3：纯代码统计看板（零 AI 虚标） -->
+    <div class="view-pane show" id="viewDashboard">
+      <div class="col-main">
+        <div class="toolbar">
+          <select class="tb-select" id="fDashGroup" title="按群切换" style="display:none;max-width:220px"></select>
+          <select class="tb-select" id="fDashDate" title="按日期大分组切换"></select>
+          <span class="tb-stat" style="margin-left:auto">纯代码确定性统计 · 零 AI 打分</span>
+        </div>
+        <div class="dash-wrap" id="dashboardBody"></div>
+      </div>
+    </div>
+
     <!-- 右侧常驻 Trace & 人工打标侧栏 -->
-    <aside class="col-trace">
+    <aside class="col-trace" id="colTrace" style="display:none">
       <div class="trace-head">
         <span class="title">🔎 Trace 核对 &amp; 打标</span>
         <span class="tb-stat" id="traceHeadMeta" style="margin-left:auto">点击左侧消息查看</span>
@@ -576,30 +698,13 @@ details.thinking pre {
           支持 <b>.xlsx</b>（MongoDB 客户端导出 Excel）、<b>.json</b>、<b>.jsonl</b><br>
           自动识别 <code>messagerelation</code>、<code>message_analysis_logs</code> 及已导出的打标 JSON
         </div>
-        <input type="file" id="fileInput" multiple accept=".xlsx,.json,.jsonl,.txt" hidden>
+        <input type="file" id="fileInput" multiple accept=".xlsx,.json,.jsonl,.txt,.html" hidden>
       </div>
       <div class="src-list" id="srcList"></div>
     </div>
     <div class="modal-f">
       <button class="btn danger" id="btnClearData">清空全部数据与打标</button>
       <button class="btn primary" id="btnDoneUpload">完成</button>
-    </div>
-  </div>
-</div>
-
-<!-- 导出核对清单弹窗 -->
-<div class="overlay" id="exportModal">
-  <div class="modal" style="width:460px">
-    <div class="modal-h">
-      <b>📥 导出人工核对清单</b>
-      <button class="xbtn" id="btnCloseExport">✕</button>
-    </div>
-    <div class="modal-b">
-      <p style="font-size:12.5px;line-height:1.8;color:var(--dim);margin-bottom:12px" id="exportSummary"></p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <button class="btn primary" id="btnDoExportJson">导出 JSON（可重新上传恢复进度）</button>
-        <button class="btn" id="btnDoExportCsv">导出 CSV（Excel 直接打开）</button>
-      </div>
     </div>
   </div>
 </div>
@@ -612,6 +717,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
 
 (function () {
   "use strict";
+  const PRISTINE_BODY_HTML = document.body.innerHTML;
 
   const QC_CATEGORIES = [
     "跨店/跨单误合并",
@@ -630,9 +736,11 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
   ];
 
   const state = {
-    view: "threads", // "threads" | "timeline"
+    view: "dashboard", // "dashboard" | "threads" | "timeline"
     relations: [],
     logs: [],
+    groups: [],
+    selectedGroupId: "",
     dates: [],
     selectedDate: "all", // "all" | "YYYY-MM-DD"
     relById: new Map(),
@@ -644,6 +752,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     selectedMsgId: null,
     sources: [],
     marks: {}, // messageId(str) -> { status: "ok"|"bad"|"doubt", cats: [], note: "" }
+    embeddedMarksByGroup: {}, // groupId -> { messageId(str) -> mark }（从含打标 HTML 导入的跨群打标）
     qcSourceLabel: "",
     storageKey: "wecom_relation_inspector_qc_default",
     meta: {}
@@ -900,15 +1009,25 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
   function normalizeRelation(raw) {
     const mid = toIntOrNull(raw.messageId ?? raw.message_id ?? raw.id);
     if (mid == null) return null;
-    const tid = toIntOrNull(raw.threadId ?? raw.thread_id) ?? mid;
+    const relType = String(raw.relationType ?? raw.relation_type ?? "unresolved");
+    const rawTids = tryParseJson(raw.threadIds ?? raw.thread_ids);
+    let threadIds = [];
+    if (Array.isArray(rawTids)) {
+      threadIds = [...new Set(rawTids.map(toIntOrNull).filter(x => x != null))];
+    } else {
+      const legacyTid = toIntOrNull(raw.threadId ?? raw.thread_id);
+      if (legacyTid != null && relType !== "unresolved") {
+        threadIds = [legacyTid];
+      }
+    }
     const pid = toIntOrNull(raw.parentMessageId ?? raw.parent_message_id);
     return {
       platformKey: String(raw.platformKey ?? raw.platform_key ?? ""),
       groupId: String(raw.groupId ?? raw.group_id ?? ""),
       messageId: mid,
-      threadId: tid,
+      threadIds,
       parentMessageId: pid,
-      relationType: String(raw.relationType ?? raw.relation_type ?? "unresolved"),
+      relationType: relType,
       thirdUserId: String(raw.thirdUserId ?? raw.third_user_id ?? ""),
       userName: String(raw.userName ?? raw.user_name ?? ""),
       type: toIntOrNull(raw.type) ?? 1,
@@ -919,6 +1038,15 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       sendTimeMil: toIntOrNull(raw.sendTimeMil ?? raw.send_time_mil) ?? 0
     };
   }
+  function getPrimaryThreadId(m) {
+    if (!m) return null;
+    return Array.isArray(m.threadIds) && m.threadIds.length ? m.threadIds[0] : m.messageId;
+  }
+  function hasThreadId(m, tid) {
+    if (!m) return false;
+    if (Array.isArray(m.threadIds) && m.threadIds.length) return m.threadIds.includes(tid);
+    return m.messageId === tid;
+  }
 
   function normalizeLog(raw) {
     const targetIdsRaw = tryParseJson(raw.targetIds);
@@ -928,6 +1056,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     const decisionsRaw = tryParseJson(raw.decisions);
     const decisions = Array.isArray(decisionsRaw) ? decisionsRaw : [];
     const llm = typeof raw.llm === "object" && raw.llm ? raw.llm : {};
+    const reviewLlm = typeof raw.reviewLlm === "object" && raw.reviewLlm ? raw.reviewLlm : null;
     const context = typeof raw.context === "object" && raw.context ? raw.context : {};
     return {
       stage: String(raw.stage ?? "relation"),
@@ -938,6 +1067,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       createTime: String(raw.createTime ?? ""),
       targetIds,
       llm,
+      reviewLlm,
       context,
       decisions
     };
@@ -948,36 +1078,60 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     const sample = rows[0] || {};
     if ("messageId" in sample && "relationType" in sample) return "relations";
     if ("targetIds" in sample || ("decisions" in sample && ("llm" in sample || "stage" in sample))) return "logs";
-    if ("messageId" in sample && "threadId" in sample) return "relations";
+    if ("messageId" in sample && ("threadIds" in sample || "threadId" in sample)) return "relations";
     return "unknown";
   }
 
-  // ---------- 日期分组辅助 ----------
+  // ---------- 群与日期分组辅助 ----------
+  function getGroupRelations() {
+    if (!state.selectedGroupId) return state.relations;
+    return state.relations.filter(r => r.groupId === state.selectedGroupId);
+  }
+  function getGroupLogs() {
+    if (!state.selectedGroupId) return state.logs;
+    return state.logs.filter(l => !l.groupId || l.groupId === state.selectedGroupId);
+  }
   function getActiveRelations() {
-    if (state.selectedDate === "all") return state.relations;
-    return state.relations.filter(r => r.date === state.selectedDate);
+    const groupRels = getGroupRelations();
+    if (state.selectedDate === "all") return groupRels;
+    return groupRels.filter(r => r.date === state.selectedDate);
   }
   function getActiveLogs() {
-    if (state.selectedDate === "all") return state.logs;
-    return state.logs.filter(l => l.date === state.selectedDate);
+    const groupLogs = getGroupLogs();
+    if (state.selectedDate === "all") return groupLogs;
+    return groupLogs.filter(l => l.date === state.selectedDate);
   }
   function isCrossDayMessage(m) {
     if (m.parentMessageId != null) {
       const p = state.relById.get(m.parentMessageId);
       if (p && p.date && m.date && p.date !== m.date) return true;
     }
-    const root = state.relById.get(m.threadId);
-    if (root && root.date && m.date && root.date !== m.date) return true;
+    for (const tid of (m.threadIds || [])) {
+      const root = state.relById.get(tid);
+      if (root && root.date && m.date && root.date !== m.date) return true;
+    }
     return false;
   }
 
   // ---------- 数据重建索引 ----------
   function rebuildState() {
-    // 1. 排序 relations 并提取日期大分组
+    // 1. 排序 relations，提取群列表与当前群的日期大分组
     state.relations.sort((a, b) => (a.sendTimeMil - b.sendTimeMil) || (a.messageId - b.messageId));
+    const groupSet = new Set();
+    for (const r of state.relations) {
+      if (r.groupId) groupSet.add(r.groupId);
+    }
+    state.groups = [...groupSet].sort();
+    if (state.groups.length === 0) {
+      state.selectedGroupId = "";
+    } else if (!state.selectedGroupId || !groupSet.has(state.selectedGroupId)) {
+      state.selectedGroupId = state.groups[0];
+    }
+
+    const groupRels = getGroupRelations();
     state.relById = new Map();
     const dateSet = new Set();
-    for (const r of state.relations) {
+    for (const r of groupRels) {
       state.relById.set(r.messageId, r);
       if (r.date) dateSet.add(r.date);
     }
@@ -990,20 +1144,27 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       state.selectedDate = state.dates[0];
     }
 
-    // 2. 建立 messageId -> { log, decision } 与 batchIndex -> log
+    // 2. 建立当前群 messageId -> { log, decision }（disentangle）与 reflectByMsgId（step=reflect 独立分流，严禁覆盖原批次信息）
     state.traceByMsgId = new Map();
+    state.reflectByMsgId = new Map();
     state.batchByIndex = new Map();
-    const sortedLogs = [...state.logs].sort((a, b) => String(a.createTime).localeCompare(String(b.createTime)));
+    const sortedLogs = [...getGroupLogs()].sort((a, b) => String(a.createTime).localeCompare(String(b.createTime)));
     for (const log of sortedLogs) {
-      const bIdx = toIntOrNull(log.context && log.context.batchIndex);
-      if (bIdx != null) {
-        const key = state.dates.length > 1 ? `${log.date || ""}#${bIdx}` : String(bIdx);
-        state.batchByIndex.set(key, log);
-      }
       const decMap = new Map();
       for (const d of (log.decisions || [])) {
         const mid = toIntOrNull(d.messageId);
         if (mid != null) decMap.set(mid, d);
+      }
+      if (log.step === "reflect") {
+        for (const [mid, d] of decMap.entries()) {
+          state.reflectByMsgId.set(mid, { log, decision: d });
+        }
+        continue;
+      }
+      const bIdx = toIntOrNull(log.context && log.context.batchIndex);
+      if (bIdx != null) {
+        const key = state.dates.length > 1 ? `${log.date || ""}#${bIdx}` : String(bIdx);
+        state.batchByIndex.set(key, log);
       }
       const allIds = new Set([...(log.targetIds || []), ...decMap.keys()]);
       for (const mid of allIds) {
@@ -1011,34 +1172,36 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       }
     }
 
-    // 3. 按当前选中日期大分组聚合 threadId（保留跨天父消息可一键跳回前一天）
+    // 3. 按当前选中日期大分组聚合 threadIds（1对多消息会在各归属线程分别展示；未决空数组在 UI 上以 messageId 单独成卡）
     const activeRels = getActiveRelations();
     state.threadMap = new Map();
     for (const r of activeRels) {
-      const tid = r.threadId;
-      if (!state.threadMap.has(tid)) {
-        state.threadMap.set(tid, {
-          threadId: tid,
-          messages: [],
-          isUnresolved: r.relationType === "unresolved",
-          isCrossDay: false,
-          hasDowngraded: false,
-          hasColdRecall: false,
-          hasSplit: false
-        });
-      }
-      const g = state.threadMap.get(tid);
-      g.messages.push(r);
-      if (r.relationType !== "unresolved") g.isUnresolved = false;
-      if (isCrossDayMessage(r)) g.isCrossDay = true;
-      const tr = state.traceByMsgId.get(r.messageId);
-      if (tr) {
-        if (tr.decision && toBool(tr.decision.downgraded)) g.hasDowngraded = true;
-        if (tr.log && tr.log.context) {
-          if (Array.isArray(tr.log.context.coldRecalledIds) && tr.log.context.coldRecalledIds.includes(tid)) {
-            g.hasColdRecall = true;
+      const groupKeys = r.threadIds && r.threadIds.length ? r.threadIds : [r.messageId];
+      for (const tid of groupKeys) {
+        if (!state.threadMap.has(tid)) {
+          state.threadMap.set(tid, {
+            threadId: tid,
+            messages: [],
+            isUnresolved: r.relationType === "unresolved" && (!r.threadIds || r.threadIds.length === 0),
+            isCrossDay: false,
+            hasDowngraded: false,
+            hasColdRecall: false,
+            hasSplit: false
+          });
+        }
+        const g = state.threadMap.get(tid);
+        g.messages.push(r);
+        if (r.relationType !== "unresolved") g.isUnresolved = false;
+        if (isCrossDayMessage(r)) g.isCrossDay = true;
+        const tr = state.traceByMsgId.get(r.messageId);
+        if (tr) {
+          if (tr.decision && toBool(tr.decision.downgraded)) g.hasDowngraded = true;
+          if (tr.log && tr.log.context) {
+            if (Array.isArray(tr.log.context.coldRecalledIds) && tr.log.context.coldRecalledIds.includes(tid)) {
+              g.hasColdRecall = true;
+            }
+            if (Number(tr.log.context.splitCount || 0) > 0) g.hasSplit = true;
           }
-          if (Number(tr.log.context.splitCount || 0) > 0) g.hasSplit = true;
         }
       }
     }
@@ -1047,11 +1210,15 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       return (ma.sendTimeMil - mb.sendTimeMil) || (a.threadId - b.threadId);
     });
 
-    // 4. 加载对应群的 localStorage 打标（按 platformKey + groupId 共享，跨天不丢）
-    if (state.relations.length > 0) {
-      const first = state.relations[0];
-      state.storageKey = `wecom_rel_qc::${first.platformKey}::${first.groupId}`;
-      loadMarksFromStorage();
+    // 4. 加载当前选中群的 localStorage 打标（按 platformKey + groupId 独立隔离，切群不串标；无本地缓存时回退到 HTML 内嵌打标）
+    if (groupRels.length > 0) {
+      const first = groupRels[0];
+      const nextKey = `wecom_rel_qc::${first.platformKey}::${first.groupId}`;
+      if (nextKey !== state.storageKey) {
+        state.marks = {};
+        state.storageKey = nextKey;
+      }
+      loadMarksFromStorage(first.groupId);
     }
 
     // 5. 更新批次下拉选项（仅当前日期大分组的批次）
@@ -1086,16 +1253,60 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
   }
 
   // ---------- 人工打标持久化 ----------
-  function loadMarksFromStorage() {
+  function storageKeyForGroup(gid) {
+    const sample = state.relations.find(r => r.groupId === gid);
+    return `wecom_rel_qc::${sample ? sample.platformKey : ""}::${gid}`;
+  }
+  function loadMarksFromStorage(groupId) {
+    let hasLocal = false;
     try {
       const raw = localStorage.getItem(state.storageKey);
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object") {
+        if (parsed && typeof parsed === "object" && Object.keys(parsed).length > 0) {
+          hasLocal = true;
           state.marks = Object.assign({}, parsed, state.marks);
         }
       }
     } catch (_) {}
+    const gid = groupId || state.selectedGroupId;
+    const embedded = gid && state.embeddedMarksByGroup[gid];
+    if (!hasLocal && embedded && typeof embedded === "object") {
+      state.marks = Object.assign({}, embedded, state.marks);
+    }
+  }
+  function collectAllGroupMarks() {
+    const marksByGroup = {};
+    const flatMarks = {};
+    for (const gid of state.groups) {
+      let gMarks = {};
+      if (gid === state.selectedGroupId) {
+        gMarks = Object.assign({}, state.marks);
+      } else {
+        let loaded = false;
+        try {
+          const raw = localStorage.getItem(storageKeyForGroup(gid));
+          if (raw !== null) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+              gMarks = parsed;
+              loaded = true;
+            }
+          }
+        } catch (_) {}
+        if (!loaded && state.embeddedMarksByGroup[gid]) {
+          gMarks = Object.assign({}, state.embeddedMarksByGroup[gid]);
+        }
+      }
+      if (Object.keys(gMarks).length > 0) {
+        marksByGroup[gid] = gMarks;
+        Object.assign(flatMarks, gMarks);
+      }
+    }
+    if (state.groups.length === 0 && Object.keys(state.marks).length > 0) {
+      Object.assign(flatMarks, state.marks);
+    }
+    return { marksByGroup, flatMarks };
   }
   function saveMarksToStorage() {
     try {
@@ -1123,33 +1334,101 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     renderSourceList();
   }
   function threadQcSummary(thread) {
-    let bad = 0, doubt = 0, ok = 0;
+    let star = 0, bad = 0, doubt = 0, ok = 0;
     for (const m of thread.messages) {
       const mk = getMark(m.messageId);
       if (!mk) continue;
-      if (mk.status === "bad") bad++;
+      if (mk.status === "star") star++;
+      else if (mk.status === "bad") bad++;
       else if (mk.status === "doubt") doubt++;
       else if (mk.status === "ok") ok++;
     }
-    return { bad, doubt, ok };
+    return { star, bad, doubt, ok };
   }
 
-  // ---------- 渲染：日期大分组下拉（左侧会话栏 & 时间线顶栏同步） ----------
+  // ---------- 渲染：群切换 + 日期大分组下拉（左侧会话栏 & 时间线顶栏同步） ----------
   function renderDateBar() {
+    const groupCounts = new Map();
+    for (const r of state.relations) {
+      if (r.groupId) groupCounts.set(r.groupId, (groupCounts.get(r.groupId) || 0) + 1);
+    }
+    const showGroupSel = state.groups.length > 1;
+    const groupOptions = state.groups
+      .map(g => `<option value="${esc(g)}">👥 ${esc(g)} (${groupCounts.get(g) || 0})</option>`)
+      .join("");
+    for (const id of ["fThreadGroup", "fTlGroup", "fDashGroup"]) {
+      const sel = document.getElementById(id);
+      if (!sel) continue;
+      sel.style.display = showGroupSel ? "" : "none";
+      if (showGroupSel) {
+        sel.innerHTML = groupOptions;
+        sel.value = state.selectedGroupId;
+      }
+    }
+
+    const groupRels = getGroupRelations();
     const counts = new Map();
-    for (const r of state.relations) counts.set(r.date, (counts.get(r.date) || 0) + 1);
+    for (const r of groupRels) counts.set(r.date, (counts.get(r.date) || 0) + 1);
     const options = state.dates.length === 0
       ? '<option value="all">全部日期</option>'
       : [
-          ...state.dates.map(d => `<option value="${esc(d)}">📅 ${esc(d)} (${counts.get(d) || 0})</option>`),
-          ...(state.dates.length > 1 ? [`<option value="all">📅 全部 (${state.relations.length})</option>`] : [])
+          ...(state.dates.length > 1 ? [`<option value="all">📅 全部 (${groupRels.length})</option>`] : []),
+          ...state.dates.map(d => `<option value="${esc(d)}">📅 ${esc(d)} (${counts.get(d) || 0})</option>`)
         ].join("");
-    for (const id of ["fThreadDate", "fTlDate"]) {
+    for (const id of ["fThreadDate", "fTlDate", "fDashDate"]) {
       const sel = document.getElementById(id);
       if (!sel) continue;
       sel.innerHTML = options;
       sel.value = state.selectedDate;
     }
+  }
+
+  function formatTokensM(totalTokens) {
+    if (!totalTokens || totalTokens <= 0) return "0";
+    return (totalTokens / 1_000_000).toFixed(2) + "M";
+  }
+  function formatElapsedMs(ms) {
+    const sec = Math.max(0, Math.round(ms / 1000));
+    if (sec === 0) return "0s";
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return `${h}h${String(m).padStart(2, "0")}m`;
+    if (m > 0) return `${m}m${String(s).padStart(2, "0")}s`;
+    return `${s}s`;
+  }
+  function summarizeLogMetrics(logs) {
+    let baseTok = 0, revTok = 0, refTok = 0;
+    let baseMs = 0, revMs = 0, refMs = 0;
+    const byDate = new Map();
+    for (const l of logs) {
+      const dKey = l.date || "未知日期";
+      if (!byDate.has(dKey)) byDate.set(dKey, { tok: 0, ms: 0, batches: 0 });
+      const day = byDate.get(dKey);
+      const llmTok = l.llm && l.llm.usage ? Number(l.llm.usage.totalTokens || 0) : 0;
+      const llmMs = l.llm ? Number(l.llm.latencyMs || 0) : 0;
+      const rTok = l.reviewLlm ? Number(l.reviewLlm.totalTokens || (l.reviewLlm.usage && l.reviewLlm.usage.totalTokens) || 0) : 0;
+      const rMs = l.reviewLlm ? Number(l.reviewLlm.latencyMs || 0) : 0;
+      if (l.step === "reflect") {
+        refTok += llmTok;
+        refMs += llmMs;
+      } else {
+        baseTok += llmTok;
+        baseMs += llmMs;
+        revTok += rTok;
+        revMs += rMs;
+        day.batches += 1;
+      }
+      day.tok += llmTok + rTok;
+      day.ms += llmMs + rMs;
+    }
+    return {
+      totalTok: baseTok + revTok + refTok,
+      baseTok, revTok, refTok,
+      totalMs: baseMs + revMs + refMs,
+      baseMs, revMs, refMs,
+      byDate
+    };
   }
 
   // ---------- 渲染：顶部统计（与主 Tab 零重复，点击精确对应结果条数） ----------
@@ -1159,7 +1438,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     document.getElementById("cntThreads").textContent = String(state.threads.length);
     document.getElementById("cntMsgs").textContent = String(activeRels.length);
 
-    let unresCnt = 0, downCnt = 0, totalTok = 0;
+    let unresCnt = 0, downCnt = 0;
     const activeIds = new Set();
     for (const r of activeRels) {
       activeIds.add(String(r.messageId));
@@ -1168,17 +1447,26 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       if (tr && tr.decision && toBool(tr.decision.downgraded)) downCnt++;
     }
     const coldThreadCnt = state.threads.filter(t => t.hasColdRecall).length;
-    for (const l of activeLogs) {
-      if (l.llm && l.llm.usage) totalTok += Number(l.llm.usage.totalTokens || 0);
-    }
+    const metrics = summarizeLogMetrics(activeLogs);
+    const dayLines = [...metrics.byDate.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([d, v]) => `${d}: ${formatElapsedMs(v.ms)} / ${formatTokensM(v.tok)} (${v.batches}批)`);
+    const perfTip = [
+      `总耗时 ${formatElapsedMs(metrics.totalMs)} ｜ 总消耗 ${metrics.totalTok.toLocaleString()} tokens（${formatTokensM(metrics.totalTok)}）`,
+      `一轮 ${formatElapsedMs(metrics.baseMs)} / ${formatTokensM(metrics.baseTok)} ｜ 复核 ${formatElapsedMs(metrics.revMs)} / ${formatTokensM(metrics.revTok)} ｜ 反思 ${formatElapsedMs(metrics.refMs)} / ${formatTokensM(metrics.refTok)}`,
+      ...(dayLines.length > 1 ? ["--- 按天明细 ---", ...dayLines] : [])
+    ].join("\n");
     const markEntries = Object.entries(state.marks).filter(([k]) => activeIds.has(k));
     const badCnt = markEntries.filter(([, m]) => m.status === "bad" || m.status === "doubt").length;
     const markedCnt = markEntries.filter(([, m]) => m.status).length;
 
-    const sub = state.relations.length > 0
-      ? `${state.relations[0].platformKey || "-"} / ${state.relations[0].groupId || "-"}`
-      : "支持上传 .xlsx / .json / .jsonl 或命令行一键导出";
-    document.getElementById("brandSub").textContent = sub;
+    const groupRels = getGroupRelations();
+    const sub = groupRels.length > 0
+      ? `${groupRels[0].platformKey || "-"} / ${groupRels[0].groupId || "-"}${state.groups.length > 1 ? `（共 ${state.groups.length} 个群）` : ""}`
+      : "支持上传 .xlsx / .json / .jsonl / .html 或命令行一键导出";
+    const subEl = document.getElementById("brandSub");
+    subEl.textContent = sub;
+    subEl.title = sub;
 
     const curMode = getActiveStatMode();
     document.getElementById("headerStats").innerHTML = `
@@ -1186,7 +1474,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       <button class="hs click ${curMode === "downgraded" ? "active" : ""}" data-stat-jump="downgraded" title="点击筛选低置信度熔断，再点一次恢复全部"><span class="sdot red"></span><span class="lb">熔断</span><b>${downCnt}</b></button>
       <button class="hs click ${curMode === "cold" ? "active" : ""}" data-stat-jump="cold" title="点击筛选冷池捞回，再点一次恢复全部"><span class="sdot purple"></span><span class="lb">冷捞</span><b>${coldThreadCnt}</b></button>
       <button class="hs click ${curMode === "qc_issue" ? "active" : ""}" data-stat-jump="qc_issue" title="点击筛选人工核对有误/待确认，再点一次恢复全部"><span class="sdot green"></span><span class="lb">核对</span><b>${markedCnt}${badCnt ? `(${badCnt}疑)` : ""}</b></button>
-      <div class="hs" title="共 ${activeLogs.length} 批分析日志，合计 ${totalTok} tokens"><span class="lb">Tok</span><b>${totalTok ? (totalTok / 1000).toFixed(1) + "k" : "0"}</b></div>
+      <div class="hs" title="${esc(perfTip)}"><span class="lb">⏱</span><b>${formatElapsedMs(metrics.totalMs)}</b><span class="lb" style="opacity:.45">·</span><b>${formatTokensM(metrics.totalTok)}</b></div>
     `;
   }
 
@@ -1217,9 +1505,33 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       if (filter === "crossday" && !t.isCrossDay) return false;
       if (filter === "downgraded" && !t.hasDowngraded) return false;
       if (filter === "cold" && !t.hasColdRecall) return false;
+      if (filter === "qc_star") {
+        const qs = threadQcSummary(t);
+        if (qs.star === 0) return false;
+      }
+      if (filter === "qc_ok") {
+        const qs = threadQcSummary(t);
+        if (qs.ok === 0) return false;
+      }
       if (filter === "qc_bad") {
         const qs = threadQcSummary(t);
         if (qs.bad + qs.doubt === 0) return false;
+      }
+      if (filter === "qc_only_bad") {
+        const qs = threadQcSummary(t);
+        if (qs.bad === 0) return false;
+      }
+      if (filter === "qc_only_doubt") {
+        const qs = threadQcSummary(t);
+        if (qs.doubt === 0) return false;
+      }
+      if (filter === "qc_marked") {
+        const qs = threadQcSummary(t);
+        if (qs.star + qs.ok + qs.bad + qs.doubt === 0) return false;
+      }
+      if (filter === "qc_unmarked") {
+        const qs = threadQcSummary(t);
+        if (qs.star + qs.ok + qs.bad + qs.doubt > 0) return false;
       }
       if (q) {
         if (String(t.threadId).includes(q)) return true;
@@ -1261,9 +1573,10 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
             ${t.hasDowngraded ? '<span class="tag bad">熔断</span>' : ""}
             ${t.hasColdRecall ? '<span class="tag info">冷捞</span>' : ""}
             ${t.hasSplit ? '<span class="tag warn">拆批</span>' : ""}
+            ${qs.star ? `<span class="tag star">⭐${qs.star}</span>` : ""}
             ${qs.bad ? `<span class="tag bad">❌${qs.bad}</span>` : ""}
             ${qs.doubt ? `<span class="tag warn">⚠️${qs.doubt}</span>` : ""}
-            ${!qs.bad && !qs.doubt && qs.ok ? `<span class="tag ok">✅${qs.ok}</span>` : ""}
+            ${!qs.bad && !qs.doubt && !qs.star && qs.ok ? `<span class="tag ok">✅${qs.ok}</span>` : ""}
           </div>
           <div class="tcard-prev">${esc(first.content || "[空消息]")}</div>
           <div class="tcard-meta">
@@ -1283,7 +1596,8 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     const dec = tr ? tr.decision : null;
     const log = tr ? tr.log : null;
     const mk = getMark(m.messageId);
-    const color = m.relationType === "unresolved" ? "var(--dim2)" : colorForThread(m.threadId);
+    const primaryTid = getPrimaryThreadId(m);
+    const color = m.relationType === "unresolved" ? "var(--dim2)" : colorForThread(primaryTid);
 
     const classes = ["mcard"];
     if (m.messageId === state.selectedMsgId) classes.push("sel");
@@ -1291,7 +1605,8 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     if (opts.isParent) classes.push("is-parent");
 
     const bIdx = log && log.context ? log.context.batchIndex : null;
-    const qcTag = mk && mk.status === "bad" ? '<span class="tag bad">❌ 有误</span>'
+    const qcTag = mk && mk.status === "star" ? '<span class="tag star">⭐ 标记</span>'
+      : mk && mk.status === "bad" ? '<span class="tag bad">❌ 有误</span>'
       : mk && mk.status === "doubt" ? '<span class="tag warn">⚠️ 待确认</span>'
       : mk && mk.status === "ok" ? '<span class="tag ok">✅ 正常</span>' : "";
 
@@ -1299,10 +1614,25 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       ? `<button class="link-id pid-btn" data-jump-msg="${m.parentMessageId}" title="点击定位父消息 (parentMessageId)">↳ P:${m.parentMessageId}</button>`
       : "";
 
-    const reasonHtml = dec && (dec.reason || toBool(dec.downgraded))
+    const refTrace = state.reflectByMsgId ? state.reflectByMsgId.get(m.messageId) : null;
+    const refDec = refTrace && refTrace.decision;
+    const ackBf = dec && (
+      dec.ackBackfill || (
+        m.relationType === "reply" && m.threadIds && m.threadIds.length > 0
+        && dec.action === "UNRESOLVED"
+        && !(dec.review && dec.review.applied && dec.review.after && dec.review.after.action === "BATCH_REPLY")
+        && !(refDec && refDec.applied)
+        ? { applied: true, inferred: true, parentMessageId: m.parentMessageId, threadIds: m.threadIds }
+        : null
+      )
+    );
+
+    const reasonHtml = (dec && (dec.reason || toBool(dec.downgraded) || ackBf)) || (refDec && refDec.applied)
       ? `<div class="m-reason">
-          ${dec.confidence ? `<span class="tag ${dec.confidence === "LOW" ? "bad" : dec.confidence === "MEDIUM" ? "warn" : "ok"}">${esc(dec.confidence)}</span>` : ""}
-          ${dec.review ? `
+          ${dec && dec.confidence ? `<span class="tag ${dec.confidence === "LOW" ? "bad" : dec.confidence === "MEDIUM" ? "warn" : "ok"}">${esc(dec.confidence)}</span>` : ""}
+          ${ackBf ? `<span class="tag ok" title="一轮判未决，后续由同客服实质回复自动回填归属">🔄 裸稍等回填</span>` : ""}
+          ${refDec && refDec.applied ? `<span class="tag supplement" title="Stage-1b 日终残局反思补漏新增关联">🔮 反思补漏 (+${(refDec.addedThreadIds || []).length})</span>` : ""}
+          ${dec && dec.review ? `
             <div class="downgrade-box" style="border-color:rgba(96,165,250,.4);background:rgba(59,130,246,.08)">
               <b>🔍 定向复核：${esc(dec.review.verdict || "-")} ${dec.review.applied ? "(已生效)" : "(校验未过已丢弃)"}</b><br>
               依据：${esc(dec.review.reason || "-")}<br>
@@ -1312,8 +1642,8 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
                 ? `顺带关单：${dec.review.closedThreadIds.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}">T:${tid}</button>`).join(" ")}` : ""}
             </div>
           ` : ""}
-          ${toBool(dec.downgraded) ? `<span class="tag bad">熔断(原↳ P:${esc(dec.originalParentMessageId)})</span>` : ""}
-          <span><b>依据：</b>${esc(dec.reason || "（无 reason）")}</span>
+          ${dec && toBool(dec.downgraded) ? `<span class="tag bad">熔断(原↳ P:${esc(dec.originalParentMessageId)})</span>` : ""}
+          ${dec ? `<span><b>依据：</b>${esc(dec.reason || "（无 reason）")}</span>` : ""}
         </div>`
       : "";
 
@@ -1324,7 +1654,10 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
             <span class="who">${esc(m.userName || m.thirdUserId || "未知")}</span>
             <button class="link-id" data-locate-tl="${m.messageId}" title="点击在完整时间线定位此消息 (messageId)">M:${m.messageId}</button>
             <span class="tag ${esc(m.relationType)}">${esc(m.relationType)}</span>
-            <button class="link-id tid-btn" data-jump-thread="${m.threadId}" title="点击查看所属会话组 (threadId)">T:${m.threadId}</button>
+            ${m.threadIds && m.threadIds.length
+              ? m.threadIds.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}" title="点击查看所属会话组 (threadIds)">T:${tid}</button>`).join(" ")
+              : '<span class="tag mono" style="background:var(--panel3);color:var(--dim2)">T:[]</span>'}
+            ${m.threadIds && m.threadIds.length > 1 ? '<span class="tag info" title="1对多批量完结消息，已同时归属多个会话">1对多</span>' : ""}
             ${parentHtml}
             ${isCrossDayMessage(m) ? '<span class="tag supplement" title="关联到其他日期的消息，点击 P: 或 T: 可跨天跳转">跨天</span>' : ""}
             ${bIdx != null ? `<span class="tag mono" style="background:var(--panel3);color:var(--dim)">批#${bIdx}</span>` : ""}
@@ -1351,7 +1684,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
 
     const selMsg = state.relById.get(state.selectedMsgId);
     const parentId = selMsg ? selMsg.parentMessageId : null;
-    const fullCount = state.relations.filter(r => r.threadId === thread.threadId).length;
+    const fullCount = state.relations.filter(r => hasThreadId(r, thread.threadId)).length;
     const isPartialCrossDay = state.selectedDate !== "all" && fullCount > thread.messages.length;
     head.innerHTML = `
       <span class="tid" style="font-size:13.5px">会话 T:${thread.threadId}</span>
@@ -1377,7 +1710,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     const qcFilter = document.getElementById("fTlQc").value;
 
     const selMsg = state.relById.get(state.selectedMsgId);
-    const selTid = selMsg ? selMsg.threadId : null;
+    const selTids = selMsg && Array.isArray(selMsg.threadIds) ? selMsg.threadIds : [];
     const selParentId = selMsg ? selMsg.parentMessageId : null;
 
     const activeRels = getActiveRelations();
@@ -1393,8 +1726,11 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
         if (qcFilter === "downgraded") {
           if (!(tr && tr.decision && toBool(tr.decision.downgraded))) return false;
         } else if (qcFilter === "cold") {
-          const t = state.threadMap.get(m.threadId);
-          if (!(t && t.hasColdRecall)) return false;
+          const hitCold = (m.threadIds || []).some(tid => {
+            const t = state.threadMap.get(tid);
+            return t && t.hasColdRecall;
+          });
+          if (!hitCold) return false;
         } else if (qcFilter === "qc_issue") {
           if (!mk || (mk.status !== "bad" && mk.status !== "doubt")) return false;
         } else if (qcFilter === "unmarked") {
@@ -1407,7 +1743,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
         const reason = tr && tr.decision && tr.decision.reason ? tr.decision.reason : "";
         if (
           !String(m.messageId).includes(q) &&
-          !String(m.threadId).includes(q) &&
+          !(m.threadIds || []).some(tid => String(tid).includes(q)) &&
           !m.content.toLowerCase().includes(q) &&
           !m.userName.toLowerCase().includes(q) &&
           !reason.toLowerCase().includes(q)
@@ -1424,7 +1760,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     }
 
     body.innerHTML = filtered.map(m => renderMessageCard(m, {
-      isSibling: selTid != null && m.threadId === selTid && m.messageId !== state.selectedMsgId && m.relationType !== "unresolved",
+      isSibling: selTids.length > 0 && (m.threadIds || []).some(tid => selTids.includes(tid)) && m.messageId !== state.selectedMsgId && m.relationType !== "unresolved",
       isParent: selParentId != null && m.messageId === selParentId,
       showLocateBtn: false
     })).join("");
@@ -1458,6 +1794,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
         <div class="card-h">🏷 人工核对打标 <span class="tb-stat" style="margin-left:auto">自动保存</span></div>
         <div class="card-b">
           <div class="qc-btns">
+            <button class="qc-btn ${mk.status === "star" ? "on-star" : ""}" data-qc-status="star">⭐ 标记</button>
             <button class="qc-btn ${mk.status === "ok" ? "on-ok" : ""}" data-qc-status="ok">✅ 正常</button>
             <button class="qc-btn ${mk.status === "bad" ? "on-bad" : ""}" data-qc-status="bad">❌ 有误</button>
             <button class="qc-btn ${mk.status === "doubt" ? "on-doubt" : ""}" data-qc-status="doubt">⚠️ 待确认</button>
@@ -1493,10 +1830,10 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
         </div>
         <div class="card-b">
           <div class="kv-grid">
-            <div class="kv-item"><div class="k">action / relationType</div><div class="v mono">${esc(dec.action)} / ${esc(dec.relationType)}</div></div>
-            <div class="kv-item"><div class="k">parentMessageId</div><div class="v">${dec.parentMessageId != null ? `<button class="link-id pid-btn" data-jump-msg="${dec.parentMessageId}">↳ P:${dec.parentMessageId}</button>` : "null"}</div></div>
+            <div class="kv-item"><div class="k">最终状态 (relationType)</div><div class="v mono">${esc(m.relationType)}${dec.action && dec.relationType !== m.relationType ? ` <span style="color:var(--dim);font-size:11px">(原:${esc(dec.action)})</span>` : ""}</div></div>
+            <div class="kv-item"><div class="k">parentMessageId</div><div class="v">${m.parentMessageId != null ? `<button class="link-id pid-btn" data-jump-msg="${m.parentMessageId}">↳ P:${m.parentMessageId}</button>` : "null"}</div></div>
             <div class="kv-item"><div class="k">closeSignal</div><div class="v mono">${esc(dec.closeSignal || "NONE")}</div></div>
-            <div class="kv-item"><div class="k">threadId</div><div class="v"><button class="link-id tid-btn" data-jump-thread="${m.threadId}">T:${m.threadId}</button></div></div>
+            <div class="kv-item"><div class="k">threadIds</div><div class="v">${m.threadIds && m.threadIds.length ? m.threadIds.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}">T:${tid}</button>`).join(" ") : "[]"}</div></div>
           </div>
           <div class="reason-box"><b>判断依据 (reason)：</b>\n${esc(dec.reason || "（未返回 reason）")}</div>
           ${dec.review ? `
@@ -1509,6 +1846,48 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
                 ? `顺带关单：${dec.review.closedThreadIds.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}">T:${tid}</button>`).join(" ")}` : ""}
             </div>
           ` : ""}
+          ${(() => {
+            const refTrace = state.reflectByMsgId ? state.reflectByMsgId.get(m.messageId) : null;
+            const refDec = refTrace && refTrace.decision;
+            const ackBf = dec.ackBackfill || (
+              m.relationType === "reply" && m.threadIds && m.threadIds.length > 0
+              && dec.action === "UNRESOLVED"
+              && !(dec.review && dec.review.applied && dec.review.after && dec.review.after.action === "BATCH_REPLY")
+              && !(refDec && refDec.applied)
+              ? { applied: true, inferred: true, parentMessageId: m.parentMessageId, threadIds: m.threadIds }
+              : null
+            );
+            if (!ackBf) return "";
+            const trigIds = Array.isArray(ackBf.triggerMessageIds) && ackBf.triggerMessageIds.length
+              ? ackBf.triggerMessageIds
+              : (ackBf.triggerMessageId != null ? [ackBf.triggerMessageId] : []);
+            const tids = Array.isArray(ackBf.threadIds) && ackBf.threadIds.length ? ackBf.threadIds : (m.threadIds || []);
+            return `
+              <div class="downgrade-box" style="border-color:rgba(52,211,153,.45);background:rgba(16,185,129,.08)">
+                <b>🔄 裸稍等首响回填 (已生效)</b><br>
+                ${trigIds.length ? `触发实质回复：${trigIds.map(id => `<button class="link-id pid-btn" data-jump-msg="${id}">M:${id}</button>`).join(" ")}<br>` : `来源：同客服后续实质回复自动回填<br>`}
+                变更：<code>UNRESOLVED(P:null)</code> → <code>reply(P:${ackBf.parentMessageId ?? "null"})</code><br>
+                归属线程：${tids.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}">T:${tid}</button>`).join(" ")}
+              </div>
+            `;
+          })()}
+          ${(() => {
+            const refTrace = state.reflectByMsgId ? state.reflectByMsgId.get(m.messageId) : null;
+            const refDec = refTrace && refTrace.decision;
+            if (!refDec) return "";
+            const added = Array.isArray(refDec.addedThreadIds) ? refDec.addedThreadIds : [];
+            const closed = Array.isArray(refDec.closedThreadIds) ? refDec.closedThreadIds : [];
+            const beforeTids = Array.isArray(refDec.beforeThreadIds) ? refDec.beforeThreadIds : [];
+            return `
+              <div class="downgrade-box" style="border-color:rgba(192,132,252,.45);background:rgba(168,85,247,.09)">
+                <b>🔮 R4·REFLECT 日终反思补漏 ${refDec.applied ? "(已生效)" : "(无新增)"}</b><br>
+                依据：${esc(refDec.reason || "-")}<br>
+                ${beforeTids.length ? `反思前：${beforeTids.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}">T:${tid}</button>`).join(" ")}<br>` : `反思前：<code>${esc(refDec.beforeRelationType || "-")}</code> (T:[])<br>`}
+                ${added.length ? `新增补漏：${added.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}">T:${tid}</button>`).join(" ")}<br>` : ""}
+                ${closed.length ? `同步关单：${closed.map(tid => `<button class="link-id tid-btn" data-jump-thread="${tid}">T:${tid}</button>`).join(" ")}` : ""}
+              </div>
+            `;
+          })()}
           ${toBool(dec.downgraded) ? `
             <div class="downgrade-box">
               <b>⚠️ 触发低置信度熔断降级</b><br>
@@ -1674,12 +2053,380 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     });
   }
 
+  function computeScopeStats(rels, logs, marksMap) {
+    const totalMsgs = rels.length;
+    let rootCnt = 0, replyCnt = 0, suppCnt = 0, unresCnt = 0, multiReplyCnt = 0;
+    const threadSizes = new Map();
+    const rootIds = new Set();
+    const msgIdSet = new Set();
+    for (const r of rels) {
+      msgIdSet.add(String(r.messageId));
+      if (r.relationType === "root") { rootCnt++; rootIds.add(r.messageId); }
+      else if (r.relationType === "reply") replyCnt++;
+      else if (r.relationType === "supplement") suppCnt++;
+      else if (r.relationType === "unresolved") unresCnt++;
+      if (Array.isArray(r.threadIds) && r.threadIds.length >= 2) multiReplyCnt++;
+      const keys = (r.threadIds && r.threadIds.length) ? r.threadIds : [r.messageId];
+      for (const tid of keys) threadSizes.set(tid, (threadSizes.get(tid) || 0) + 1);
+    }
+    let singleRootCnt = 0;
+    for (const rid of rootIds) {
+      if ((threadSizes.get(rid) || 0) === 1) singleRootCnt++;
+    }
+
+    let downCnt = 0, ackBackfillCnt = 0, reflectMsgCnt = 0, reflectAddedLinks = 0, coldThreadCnt = 0;
+    const seenDown = new Set(), seenAck = new Set(), seenRefMsg = new Set();
+    for (const l of logs) {
+      const decs = l.decisions || [];
+      if (l.step === "reflect") {
+        for (const d of decs) {
+          if (d && d.applied && Array.isArray(d.addedThreadIds) && d.addedThreadIds.length) {
+            const k = String(d.messageId);
+            if (!msgIdSet.has(k)) continue;
+            seenRefMsg.add(k);
+            reflectAddedLinks += d.addedThreadIds.length;
+          }
+        }
+      } else {
+        if (l.context && Number(l.context.coldRecalledCount || 0) > 0) {
+          coldThreadCnt += Number(l.context.coldRecalledCount || 0);
+        }
+        for (const d of decs) {
+          if (!d) continue;
+          const k = String(d.messageId);
+          if (!msgIdSet.has(k)) continue;
+          if (toBool(d.downgraded)) seenDown.add(k);
+          if (d.ackBackfill) seenAck.add(k);
+        }
+      }
+    }
+    downCnt = seenDown.size;
+    ackBackfillCnt = seenAck.size;
+    reflectMsgCnt = seenRefMsg.size;
+
+    const metrics = summarizeLogMetrics(logs);
+
+    let starCnt = 0, okCnt = 0, badCnt = 0, doubtCnt = 0;
+    const catCounts = new Map();
+    if (marksMap && typeof marksMap === "object") {
+      for (const [k, mk] of Object.entries(marksMap)) {
+        if (!msgIdSet.has(k) || !mk || !mk.status) continue;
+        if (mk.status === "star") starCnt++;
+        else if (mk.status === "ok") okCnt++;
+        else if (mk.status === "bad") badCnt++;
+        else if (mk.status === "doubt") doubtCnt++;
+        if (Array.isArray(mk.cats)) {
+          for (const c of mk.cats) {
+            if (c) catCounts.set(c, (catCounts.get(c) || 0) + 1);
+          }
+        }
+      }
+    }
+    const markedCnt = starCnt + okCnt + badCnt + doubtCnt;
+    const badRate = totalMsgs > 0 ? (badCnt / totalMsgs) * 100 : 0;
+
+    return {
+      totalMsgs, rootCnt, replyCnt, suppCnt, unresCnt, multiReplyCnt, singleRootCnt,
+      downCnt, ackBackfillCnt, reflectMsgCnt, reflectAddedLinks, coldThreadCnt,
+      metrics, starCnt, okCnt, badCnt, doubtCnt, markedCnt, badRate, catCounts
+    };
+  }
+
+  function renderDashboard() {
+    const box = document.getElementById("dashboardBody");
+    if (!box) return;
+    const activeRels = getActiveRelations();
+    const activeLogs = getActiveLogs();
+    if (state.relations.length === 0) {
+      box.innerHTML = '<div class="empty-box"><div class="big">📊</div>请先上传或导出核对数据</div>';
+      return;
+    }
+
+    const st = computeScopeStats(activeRels, activeLogs, state.marks);
+    const coldDisplayed = state.threads.filter(t => t.hasColdRecall).length;
+    const pct = (n, d) => d > 0 ? ((n / d) * 100).toFixed(1) + "%" : "0.0%";
+    const unresRate = st.totalMsgs > 0 ? (st.unresCnt / st.totalMsgs) * 100 : 0;
+    const unresCls = unresRate <= 2 ? "ok" : (unresRate <= 5 ? "warn" : "bad");
+    const singleRate = st.rootCnt > 0 ? (st.singleRootCnt / st.rootCnt) * 100 : 0;
+    const singleCls = singleRate <= 15 ? "ok" : (singleRate <= 35 ? "warn" : "bad");
+    const per1kMs = st.totalMsgs > 0 ? (st.metrics.totalMs / st.totalMsgs) * 1000 : 0;
+    const per1kTok = st.totalMsgs > 0 ? (st.metrics.totalTok / st.totalMsgs) * 1000 : 0;
+    const avgPerThread = st.rootCnt > 0 ? (st.totalMsgs / st.rootCnt).toFixed(2) : "0";
+    const otherCnt = Math.max(0, st.totalMsgs - st.rootCnt - st.replyCnt - st.suppCnt - st.unresCnt);
+
+    // 块 1：体量与成本概览
+    const sec1 = `
+      <div>
+        <div class="dash-sec-title">1. 体量与运行成本 <span class="subnote">（当前视图：${esc(state.selectedGroupId || "默认群")} · ${state.selectedDate === "all" ? `全部 ${state.dates.length} 天` : esc(state.selectedDate)}）</span></div>
+        <div class="dash-grid-4">
+          <div class="dash-card">
+            <div class="k"><span>消息总数</span><span>root ${pct(st.rootCnt, st.totalMsgs)}</span></div>
+            <div class="v">${st.totalMsgs.toLocaleString()}</div>
+            <div class="dash-bar">
+              <span style="width:${pct(st.rootCnt, st.totalMsgs)};background:#f59e0b" title="root ${st.rootCnt}"></span>
+              <span style="width:${pct(st.replyCnt, st.totalMsgs)};background:#10b981" title="reply ${st.replyCnt}"></span>
+              <span style="width:${pct(st.suppCnt, st.totalMsgs)};background:#a855f7" title="supplement ${st.suppCnt}"></span>
+              <span style="width:${pct(st.unresCnt, st.totalMsgs)};background:#ef4444" title="unresolved ${st.unresCnt}"></span>
+              ${otherCnt ? `<span style="width:${pct(otherCnt, st.totalMsgs)};background:#64748b"></span>` : ""}
+            </div>
+            <div class="dash-legend">
+              <span><i style="background:#f59e0b"></i>root ${st.rootCnt}</span>
+              <span><i style="background:#10b981"></i>reply ${st.replyCnt}</span>
+              <span><i style="background:#a855f7"></i>supp ${st.suppCnt}</span>
+              <span><i style="background:#ef4444"></i>未决 ${st.unresCnt}</span>
+            </div>
+          </div>
+          <div class="dash-card">
+            <div class="k"><span>独立会话数 (root)</span><span>均值 ${avgPerThread} 条/组</span></div>
+            <div class="v">${st.rootCnt.toLocaleString()}</div>
+            <div class="meta">多条会话：<b>${Math.max(0, st.rootCnt - st.singleRootCnt)}</b> 组<br>单条孤立：<b>${st.singleRootCnt}</b> 组（${pct(st.singleRootCnt, st.rootCnt)}）</div>
+          </div>
+          <div class="dash-card">
+            <div class="k"><span>总运行耗时</span><span>千条均耗 ${formatElapsedMs(per1kMs)}</span></div>
+            <div class="v">${formatElapsedMs(st.metrics.totalMs)}</div>
+            <div class="meta">一轮 ${formatElapsedMs(st.metrics.baseMs)} ｜ 复核 ${formatElapsedMs(st.metrics.revMs)}<br>日终反思 ${formatElapsedMs(st.metrics.refMs)}</div>
+          </div>
+          <div class="dash-card">
+            <div class="k"><span>总 Token 消耗</span><span>千条均耗 ${formatTokensM(per1kTok)}</span></div>
+            <div class="v">${formatTokensM(st.metrics.totalTok)}</div>
+            <div class="meta">一轮 ${formatTokensM(st.metrics.baseTok)} ｜ 复核 ${formatTokensM(st.metrics.revTok)}<br>日终反思 ${formatTokensM(st.metrics.refTok)}（精确 ${st.metrics.totalTok.toLocaleString()}）</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // 块 2：结构健康度 & 兜底成效（点击跳转对应筛选）
+    const sec2 = `
+      <div>
+        <div class="dash-sec-title">2. 结构健康度与兜底成效 <span class="subnote">（纯代码客观指标 · 点击卡片可跳去核对明细）</span></div>
+        <div class="dash-grid-6">
+          <div class="dash-card click" data-dash-jump="unresolved" title="点击查看全部未决消息">
+            <div class="k"><span>未决率</span><span class="dash-pill ${unresCls}">${unresRate.toFixed(2)}%</span></div>
+            <div class="v ${unresCls}">${st.unresCnt}</div>
+            <div class="meta">unresolved / 总消息</div>
+          </div>
+          <div class="dash-card click" data-dash-jump="single" title="点击查看全部孤立单条 root">
+            <div class="k"><span>孤立单条 root</span><span class="dash-pill ${singleCls}">${singleRate.toFixed(1)}%</span></div>
+            <div class="v ${singleCls}">${st.singleRootCnt}</div>
+            <div class="meta">异常飙高常提示漏配客服</div>
+          </div>
+          <div class="dash-card">
+            <div class="k"><span>1 对多批量回复</span><span>跨线关联</span></div>
+            <div class="v">${st.multiReplyCnt}</div>
+            <div class="meta">threadIds &ge; 2 的消息数</div>
+          </div>
+          <div class="dash-card">
+            <div class="k"><span>R4 日终反思补漏</span><span>+${st.reflectAddedLinks} 线</span></div>
+            <div class="v purple">${st.reflectMsgCnt}</div>
+            <div class="meta">补漏回复数（新增 ${st.reflectAddedLinks} 关联）</div>
+          </div>
+          <div class="dash-card click" data-dash-jump="downgraded" title="点击查看低置信度熔断消息">
+            <div class="k"><span>低置信度熔断</span><span>防幻觉</span></div>
+            <div class="v">${st.downCnt}</div>
+            <div class="meta">一轮 LOW 自动降级保护</div>
+          </div>
+          <div class="dash-card click" data-dash-jump="cold" title="点击查看 24h 冷池捞回会话">
+            <div class="k"><span>冷池捞回 / 稍等回填</span><span>跨段兜底</span></div>
+            <div class="v">${coldDisplayed} <span style="font-size:13px;color:var(--dim);font-weight:600">/ ${st.ackBackfillCnt}</span></div>
+            <div class="meta">24h 冷捞会话 / 裸稍等回填</div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // 块 3：人工核对记录 + 核心速览清单（3 秒直达具体消息）
+    const quickItems = [];
+    for (const m of activeRels) {
+      const mk = getMark(m.messageId);
+      if (!mk) continue;
+      const note = (mk.note || "").trim();
+      const stKey = mk.status || "";
+      if (stKey === "star" || stKey === "bad" || stKey === "doubt" || note) {
+        quickItems.push({ m, mk, note, stKey });
+      }
+    }
+    const quickRank = s => s === "star" ? 0 : s === "bad" ? 1 : s === "doubt" ? 2 : s === "ok" ? 3 : 4;
+    quickItems.sort((a, b) => {
+      const ra = quickRank(a.stKey), rb = quickRank(b.stKey);
+      if (ra !== rb) return ra - rb;
+      return String(a.m.sendTime || "").localeCompare(String(b.m.sendTime || ""));
+    });
+
+    const badRateCls = st.badRate <= 2 ? "ok" : (st.badRate <= 5 ? "warn" : "bad");
+    const srcLabel = state.qcSourceLabel ? `打标来源：${esc(state.qcSourceLabel)}` : "打标来源：本机人工打标";
+    const catEntries = [...st.catCounts.entries()].sort((a, b) => b[1] - a[1]);
+    const maxCat = catEntries.length ? catEntries[0][1] : 1;
+    const catHtml = catEntries.length
+      ? catEntries.map(([name, cnt]) => `
+          <div class="dash-cat-row">
+            <div class="nm" title="${esc(name)}">${esc(name)}</div>
+            <div class="track"><div class="fill" style="width:${((cnt / maxCat) * 100).toFixed(1)}%"></div></div>
+            <div class="num">${cnt} 条</div>
+          </div>
+        `).join("")
+      : '<div class="meta" style="margin-top:4px">暂未勾选具体错因标签</div>';
+
+    const multiDayView = state.selectedDate === "all" && state.dates.length > 1;
+    const quickListHtml = quickItems.length ? `
+      <details class="dash-fold" open style="margin-top:10px">
+        <summary>核心速览清单 <span class="subnote">（共 ${quickItems.length} 条：⭐标记 / ❌有误 / ⚠️待确认 / 含备注 · 点击行直达消息，点击标题可折叠）</span></summary>
+        <div class="dash-table-box">
+          <table class="dash-table">
+            <thead>
+              <tr>
+                <th>标记</th>
+                <th>时间</th>
+                <th>会话 / 消息 / 分支</th>
+                <th>发送人 / 关系</th>
+                <th>备注 / 内容摘要</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${quickItems.map(({ m, mk, note, stKey }) => {
+                const badge = stKey === "star" ? '<span class="tag star">⭐ 标记</span>'
+                  : stKey === "bad" ? '<span class="tag bad">❌ 有误</span>'
+                  : stKey === "doubt" ? '<span class="tag warn">⚠️ 待确认</span>'
+                  : stKey === "ok" ? '<span class="tag ok">✅ 正常</span>'
+                  : '<span class="tag info">📝 备注</span>';
+                const ts = String(m.sendTime || m.createTime || "");
+                const shortTs = multiDayView ? ts.slice(5, 19) : ts.slice(11, 19);
+                const primaryTid = getPrimaryThreadId(m);
+                const tidCnt = Array.isArray(m.threadIds) ? m.threadIds.length : 0;
+                const refTrace = state.reflectByMsgId ? state.reflectByMsgId.get(m.messageId) : null;
+                const tr = state.traceByMsgId.get(m.messageId);
+                const isDown = tr && tr.decision && toBool(tr.decision.downgraded);
+                const catsLine = Array.isArray(mk.cats) && mk.cats.length
+                  ? mk.cats.map(c => `<span class="tag bad" style="margin-right:4px">${esc(c)}</span>`).join("")
+                  : "";
+                const rawTxt = String(m.content || (m.type === 3 ? "[图片]" : "[空]")).replace(/\s+/g, " ").trim();
+                const fallbackTxt = rawTxt.length > 52 ? rawTxt.slice(0, 52) + "…" : rawTxt;
+                const summaryHtml = note
+                  ? `${catsLine}<span style="color:var(--tx)">${esc(note)}</span>`
+                  : `${catsLine}<span style="color:var(--dim)">${esc(fallbackTxt)}</span>`;
+                return `
+                  <tr class="click" data-dash-msg="${m.messageId}" title="点击直接定位会话 T:${primaryTid} 中的消息 M:${m.messageId}">
+                    <td>${badge}</td>
+                    <td>${esc(shortTs || "-")}</td>
+                    <td>
+                      <span style="color:var(--tx)">T:${primaryTid}</span>
+                      <span style="color:var(--dim)"> / M:${m.messageId}</span>
+                      ${tidCnt > 1 ? ` <span class="tag info">1对${tidCnt}</span>` : ""}
+                      ${refTrace && refTrace.decision && refTrace.decision.applied ? ' <span class="tag supplement">R4</span>' : ""}
+                      ${isDown ? ' <span class="tag bad">熔断</span>' : ""}
+                    </td>
+                    <td style="font-family:inherit">
+                      <span style="color:var(--tx)">${esc(m.userName || m.thirdUserId || "未知")}</span>
+                      <span class="tag ${esc(m.relationType)}" style="margin-left:4px">${esc(m.relationType)}</span>
+                    </td>
+                    <td class="wrap">${summaryHtml}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    ` : `<div class="dash-qc-banner" style="margin-top:10px">核心速览清单：当前范围暂无标记或备注消息，打标或写备注后将自动列在此处并支持点击直达。</div>`;
+
+    const sec3 = `
+      <div>
+        <div class="dash-sec-title">3. 人工打标汇总 <span class="subnote">（${srcLabel} · 各状态独立计数，不以正常数做分母）</span></div>
+        <div class="dash-grid-4">
+          <div class="dash-card click" data-dash-jump="qc_star" title="点击查看全部 ⭐ 标记">
+            <div class="k"><span>标记案例 (⭐)</span><span class="dash-pill star">重点关注</span></div>
+            <div class="v star">${st.starCnt}</div>
+            <div class="meta">复杂场景 / 待复核或需重点查看</div>
+          </div>
+          <div class="dash-card click" data-dash-jump="qc_only_bad" title="点击查看全部已标有误">
+            <div class="k"><span>已标有误 (❌)</span><span class="dash-pill ${badRateCls}">占总消息 ${st.badRate.toFixed(2)}%</span></div>
+            <div class="v ${badRateCls}">${st.badCnt}</div>
+            <div class="meta">占当前范围 ${st.totalMsgs} 条消息的比例</div>
+          </div>
+          <div class="dash-card click" data-dash-jump="qc_marked" title="点击查看全部已打标消息">
+            <div class="k"><span>打标分布</span><span>共 ${st.markedCnt} 条</span></div>
+            <div class="v" style="font-size:15px">⭐ ${st.starCnt} &nbsp; ❌ ${st.badCnt} &nbsp; ⚠️ ${st.doubtCnt} &nbsp; ✅ ${st.okCnt}</div>
+            <div class="meta">⭐ 标记 ｜ ❌ 有误 ｜ ⚠️ 待确认 ｜ ✅ 正常</div>
+          </div>
+          <div class="dash-card">
+            <div class="k"><span>错因分布</span><span>按已标错题汇总</span></div>
+            ${catHtml}
+          </div>
+        </div>
+        ${quickListHtml}
+      </div>
+    `;
+
+    const fmtMarkCell = s => {
+      if (!s.markedCnt) return "-";
+      const parts = [];
+      if (s.starCnt) parts.push(`⭐${s.starCnt}`);
+      if (s.badCnt) parts.push(`❌${s.badCnt}`);
+      if (s.doubtCnt) parts.push(`⚠️${s.doubtCnt}`);
+      if (s.okCnt) parts.push(`✅${s.okCnt}`);
+      return parts.join(" ");
+    };
+
+    // 块 4：多群横向对比表（多群合集时，跟随当前日期筛选，默认折叠）
+    let groupTableHtml = "";
+    if (state.groups.length > 1) {
+      const { marksByGroup } = collectAllGroupMarks();
+      const anyMultiMark = Object.keys(marksByGroup).length > 0;
+      const dateScopeLabel = state.selectedDate === "all" ? "全部日期" : state.selectedDate;
+      const gRows = state.groups.map(gid => {
+        const gRels = state.relations.filter(r => r.groupId === gid && (state.selectedDate === "all" || r.date === state.selectedDate));
+        const gLogs = state.logs.filter(l => l.groupId === gid && (state.selectedDate === "all" || l.date === state.selectedDate));
+        const gs = computeScopeStats(gRels, gLogs, marksByGroup[gid] || {});
+        const uRate = gs.totalMsgs ? (gs.unresCnt / gs.totalMsgs * 100).toFixed(2) + "%" : "0%";
+        const sRate = gs.rootCnt ? (gs.singleRootCnt / gs.rootCnt * 100).toFixed(1) + "%" : "0%";
+        const activeTag = gid === state.selectedGroupId ? ' <span class="dash-pill ok">当前</span>' : "";
+        const accCell = anyMultiMark
+          ? `<td class="num">${fmtMarkCell(gs)}</td>`
+          : "";
+        return `
+          <tr class="click" data-dash-group="${esc(gid)}" title="点击切换到该群">
+            <td>👥 ${esc(gid)}${activeTag}</td>
+            <td class="num">${gs.totalMsgs}</td>
+            <td class="num">${gs.rootCnt}</td>
+            <td class="num">${gs.unresCnt} (${uRate})</td>
+            <td class="num">${gs.singleRootCnt} (${sRate})</td>
+            <td class="num">${gs.multiReplyCnt}</td>
+            <td class="num">${gs.reflectMsgCnt} (+${gs.reflectAddedLinks})</td>
+            <td class="num">${formatElapsedMs(gs.metrics.totalMs)}</td>
+            <td class="num">${formatTokensM(gs.metrics.totalTok)}</td>
+            ${accCell}
+          </tr>
+        `;
+      }).join("");
+      groupTableHtml = `
+        <details class="dash-fold">
+          <summary>4. 多群横向对比 <span class="subnote">（共 ${state.groups.length} 个群 · 范围：${esc(dateScopeLabel)} · 点击展开对比，点击行切群）</span></summary>
+          <div class="dash-table-box">
+            <table class="dash-table">
+              <thead>
+                <tr>
+                  <th>群 ID</th><th class="num">消息数</th><th class="num">会话数</th>
+                  <th class="num">未决</th><th class="num">孤立 root</th><th class="num">1对多</th>
+                  <th class="num">R4 反思</th><th class="num">耗时</th><th class="num">Token</th>
+                  ${anyMultiMark ? '<th class="num">人工打标</th>' : ""}
+                </tr>
+              </thead>
+              <tbody>${gRows}</tbody>
+            </table>
+          </div>
+        </details>
+      `;
+    }
+
+    box.innerHTML = sec1 + sec2 + sec3 + groupTableHtml;
+  }
+
   function renderAll() {
     renderDateBar();
     renderHeaderStats();
     renderThreadList();
     renderThreadDetail();
     renderTimeline();
+    renderDashboard();
     renderTracePanel();
     renderSourceList();
   }
@@ -1689,10 +2436,15 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
     state.view = v;
     document.getElementById("tabThreads").classList.toggle("active", v === "threads");
     document.getElementById("tabTimeline").classList.toggle("active", v === "timeline");
+    document.getElementById("tabDashboard").classList.toggle("active", v === "dashboard");
     document.getElementById("viewThreads").classList.toggle("show", v === "threads");
     document.getElementById("viewTimeline").classList.toggle("show", v === "timeline");
+    document.getElementById("viewDashboard").classList.toggle("show", v === "dashboard");
+    const traceCol = document.getElementById("colTrace");
+    if (traceCol) traceCol.style.display = v === "dashboard" ? "none" : "";
     if (v === "threads") renderThreadDetail();
-    else renderTimeline();
+    else if (v === "timeline") renderTimeline();
+    else if (v === "dashboard") renderDashboard();
     renderHeaderStats();
   }
 
@@ -1722,7 +2474,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       rebuildState();
     }
     state.selectedMsgId = m.messageId;
-    state.selectedThreadId = m.threadId;
+    state.selectedThreadId = getPrimaryThreadId(m);
     const v = targetView || state.view;
     if (v === "timeline") {
       document.getElementById("qTimeline").value = "";
@@ -1743,7 +2495,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
 
   function jumpToThread(tid) {
     const id = Number(tid);
-    const allInThread = state.relations.filter(r => r.threadId === id);
+    const allInThread = state.relations.filter(r => hasThreadId(r, id));
     if (allInThread.length === 0) {
       showToast(`当前数据中未找到会话 T:${id}`);
       return;
@@ -1816,6 +2568,11 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
         if (file.name.toLowerCase().endsWith(".xlsx")) {
           const buf = await file.arrayBuffer();
           parsed = await parseXlsxFile(buf);
+        } else if (file.name.toLowerCase().endsWith(".html") || file.name.toLowerCase().endsWith(".htm")) {
+          const text = await file.text();
+          const m = text.match(/window\.__INITIAL_DATA__\s*=\s*(\{[\s\S]*?\})\s*;\s*\n/);
+          if (!m) throw new Error("未在 HTML 中找到内嵌的 __INITIAL_DATA__ 数据");
+          parsed = JSON.parse(m[1].replace(/<\\\//g, "</"));
         } else {
           const text = await file.text();
           parsed = parseJsonOrJsonl(text);
@@ -1865,6 +2622,13 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       if (parsed && !Array.isArray(parsed) && (Array.isArray(parsed.relations) || Array.isArray(parsed.logs))) {
         if (Array.isArray(parsed.relations)) mergeRelations(parsed.relations, file.name);
         if (Array.isArray(parsed.logs)) mergeLogs(parsed.logs, file.name);
+        if (parsed.marksByGroup && typeof parsed.marksByGroup === "object") {
+          for (const [gid, gm] of Object.entries(parsed.marksByGroup)) {
+            if (gm && typeof gm === "object") {
+              state.embeddedMarksByGroup[gid] = Object.assign({}, state.embeddedMarksByGroup[gid] || {}, gm);
+            }
+          }
+        }
         continue;
       }
 
@@ -1882,81 +2646,70 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
 
   function mergeRelations(rows, sourceName) {
     const incoming = rows.map(normalizeRelation).filter(Boolean);
-    const incomingDates = new Set(incoming.map(r => r.date).filter(Boolean));
-    const existingDates = new Set(state.relations.map(r => r.date).filter(Boolean));
-    const overwrittenDates = [...incomingDates].filter(d => existingDates.has(d));
+    const pairKey = r => `${r.groupId || ""}::${r.date || ""}`;
+    const incomingPairs = new Set(incoming.filter(r => r.date).map(pairKey));
+    const existingPairs = new Set(state.relations.filter(r => r.date).map(pairKey));
+    const overwrittenPairs = [...incomingPairs].filter(k => existingPairs.has(k));
 
-    // 同日重传：连同该日旧 relations、旧 logs 与旧打标一起清空再覆盖，杜绝新旧错配
-    if (overwrittenDates.length > 0) {
-      const dropSet = new Set(overwrittenDates);
+    // 同群同日重传：仅清空该群该日的旧 relations 与旧 logs，不影响其他群
+    if (overwrittenPairs.length > 0) {
+      const dropSet = new Set(overwrittenPairs);
       for (const r of state.relations) {
-        if (dropSet.has(r.date)) delete state.marks[String(r.messageId)];
+        if (dropSet.has(pairKey(r)) && r.groupId === state.selectedGroupId) {
+          delete state.marks[String(r.messageId)];
+        }
       }
       saveMarksToStorage();
-      state.relations = state.relations.filter(r => !dropSet.has(r.date));
-      state.logs = state.logs.filter(l => !dropSet.has(l.date));
+      state.relations = state.relations.filter(r => !dropSet.has(pairKey(r)));
+      state.logs = state.logs.filter(l => !dropSet.has(`${l.groupId || ""}::${l.date || ""}`));
     }
 
-    const byId = new Map(state.relations.map(r => [r.messageId, r]));
-    for (const r of incoming) byId.set(r.messageId, r);
-    state.relations = [...byId.values()];
-    if (incomingDates.size > 0) {
-      state.selectedDate = [...incomingDates].sort().pop();
+    const byKey = new Map(state.relations.map(r => [`${r.groupId || ""}::${r.messageId}`, r]));
+    for (const r of incoming) byKey.set(`${r.groupId || ""}::${r.messageId}`, r);
+    state.relations = [...byKey.values()];
+
+    const incomingGroups = [...new Set(incoming.map(r => r.groupId).filter(Boolean))].sort();
+    if (incomingGroups.length > 0) {
+      state.selectedGroupId = incomingGroups[0];
+    }
+    const targetGroupDates = [...new Set(
+      incoming.filter(r => !state.selectedGroupId || r.groupId === state.selectedGroupId)
+        .map(r => r.date).filter(Boolean)
+    )].sort();
+    if (targetGroupDates.length > 1) {
+      state.selectedDate = "all";
+    } else if (targetGroupDates.length === 1) {
+      state.selectedDate = targetGroupDates[0];
     }
     state.sources.push({ name: sourceName, kind: "relations", label: "messagerelation", count: incoming.length });
-    if (overwrittenDates.length > 0) {
-      showToast(`已覆盖 ${overwrittenDates.join(",")} 的旧关系与旧日志，载入 ${incoming.length} 条`);
+    if (overwrittenPairs.length > 0) {
+      showToast(`已覆盖同群同日旧数据（${overwrittenPairs.length} 组），载入 ${incoming.length} 条`);
     } else {
-      showToast(`已加载 messagerelation ${incoming.length} 条`);
+      showToast(`已加载 messagerelation ${incoming.length} 条${incomingGroups.length > 1 ? `（${incomingGroups.length} 个群）` : ""}`);
     }
   }
 
   function mergeLogs(rows, sourceName) {
     const incoming = rows.map(normalizeLog).filter(l => l.targetIds.length > 0 || l.decisions.length > 0);
-    const incomingDates = new Set(incoming.map(l => l.date).filter(Boolean));
-    const existingLogDates = new Set(state.logs.map(l => l.date).filter(Boolean));
-    const overwrittenDates = [...incomingDates].filter(d => existingLogDates.has(d));
+    const pairKey = l => `${l.groupId || ""}::${l.date || ""}`;
+    const incomingPairs = new Set(incoming.filter(l => l.date).map(pairKey));
+    const existingPairs = new Set(state.logs.filter(l => l.date).map(pairKey));
+    const overwrittenPairs = [...incomingPairs].filter(k => existingPairs.has(k));
 
-    if (overwrittenDates.length > 0) {
-      const dropSet = new Set(overwrittenDates);
-      state.logs = state.logs.filter(l => !dropSet.has(l.date));
+    if (overwrittenPairs.length > 0) {
+      const dropSet = new Set(overwrittenPairs);
+      state.logs = state.logs.filter(l => !dropSet.has(pairKey(l)));
     }
     state.logs = state.logs.concat(incoming);
     state.sources.push({ name: sourceName, kind: "logs", label: "analysis_logs", count: incoming.length });
-    if (overwrittenDates.length > 0) {
-      showToast(`已覆盖 ${overwrittenDates.join(",")} 的旧日志，载入 ${incoming.length} 批`);
+    if (overwrittenPairs.length > 0) {
+      showToast(`已覆盖同群同日旧日志（${overwrittenPairs.length} 组），载入 ${incoming.length} 批`);
     } else {
       showToast(`已加载 message_analysis_logs ${incoming.length} 批`);
     }
   }
 
-  // ---------- 导出人工核对清单 ----------
-  function buildQcExportRows() {
-    const rows = [];
-    for (const [midStr, mk] of Object.entries(state.marks)) {
-      if (!mk.status && !mk.note && (!mk.cats || !mk.cats.length)) continue;
-      const mid = Number(midStr);
-      const m = state.relById.get(mid);
-      const tr = state.traceByMsgId.get(mid);
-      const dec = tr ? tr.decision : null;
-      rows.push({
-        messageId: mid,
-        threadId: m ? m.threadId : null,
-        relationType: m ? m.relationType : "",
-        parentMessageId: m ? m.parentMessageId : null,
-        sendTime: m ? m.sendTime : "",
-        userName: m ? m.userName : "",
-        content: m ? m.content : "",
-        llmReason: dec ? (dec.reason || "") : "",
-        downgraded: dec ? toBool(dec.downgraded) : false,
-        qcStatus: mk.status,
-        qcCategories: (mk.cats || []).join("|"),
-        qcNote: mk.note || ""
-      });
-    }
-    return rows;
-  }
-
+  // ---------- 导出单文件 HTML ----------
   function downloadBlob(filename, content, mime) {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -1976,10 +2729,20 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
 
     document.getElementById("tabThreads").addEventListener("click", () => switchView("threads"));
     document.getElementById("tabTimeline").addEventListener("click", () => switchView("timeline"));
+    document.getElementById("tabDashboard").addEventListener("click", () => switchView("dashboard"));
 
     document.getElementById("qThread").addEventListener("input", renderThreadList);
     document.getElementById("fThreadType").addEventListener("change", () => { renderThreadList(); renderHeaderStats(); });
-    for (const id of ["fThreadDate", "fTlDate"]) {
+    for (const id of ["fThreadGroup", "fTlGroup", "fDashGroup"]) {
+      document.getElementById(id).addEventListener("change", e => {
+        state.selectedGroupId = e.target.value;
+        state.selectedDate = "all";
+        state.selectedThreadId = null;
+        state.selectedMsgId = null;
+        rebuildState();
+      });
+    }
+    for (const id of ["fThreadDate", "fTlDate", "fDashDate"]) {
       document.getElementById(id).addEventListener("change", e => {
         state.selectedDate = e.target.value;
         state.selectedThreadId = null;
@@ -2003,6 +2766,39 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
         return;
       }
 
+      const dashMsg = e.target.closest("[data-dash-msg]");
+      if (dashMsg) {
+        document.getElementById("qThread").value = "";
+        document.getElementById("fThreadType").value = "all";
+        jumpToMessage(dashMsg.dataset.dashMsg, "threads");
+        return;
+      }
+
+      const dashJump = e.target.closest("[data-dash-jump]");
+      if (dashJump) {
+        const mode = dashJump.dataset.dashJump;
+        document.getElementById("qThread").value = "";
+        document.getElementById("fThreadType").value = mode;
+        switchView("threads");
+        renderThreadList();
+        renderHeaderStats();
+        return;
+      }
+
+      const dashGroup = e.target.closest("[data-dash-group]");
+      if (dashGroup) {
+        const nextGid = dashGroup.dataset.dashGroup;
+        state.selectedGroupId = nextGid;
+        if (state.selectedDate !== "all") {
+          const hasDate = state.relations.some(r => r.groupId === nextGid && r.date === state.selectedDate);
+          if (!hasDate) state.selectedDate = "all";
+        }
+        state.selectedThreadId = null;
+        state.selectedMsgId = null;
+        rebuildState();
+        return;
+      }
+
       const statBtn = e.target.closest("[data-stat-jump]");
       if (statBtn) {
         const mode = statBtn.dataset.statJump;
@@ -2023,6 +2819,7 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
           document.getElementById("fThreadType").value = isSame
             ? "all"
             : (mode === "qc_issue" ? "qc_bad" : mode);
+          if (state.view === "dashboard") switchView("threads");
           renderThreadList();
         }
         renderHeaderStats();
@@ -2090,7 +2887,9 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       if (mcard) {
         state.selectedMsgId = Number(mcard.dataset.mid);
         const m = state.relById.get(state.selectedMsgId);
-        if (m) state.selectedThreadId = m.threadId;
+        if (m && !(state.view === "threads" && state.selectedThreadId != null && hasThreadId(m, state.selectedThreadId))) {
+          state.selectedThreadId = getPrimaryThreadId(m);
+        }
         if (state.view === "threads") renderThreadDetail();
         else renderTimeline();
         renderTracePanel();
@@ -2127,37 +2926,43 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
       showToast("已清空全部数据与打标");
     });
 
-    // 导出弹窗
-    const exportModal = document.getElementById("exportModal");
+    // 一键导出单文件 HTML（自带数据与全部群的打标）
     document.getElementById("btnExportQc").addEventListener("click", () => {
-      const rows = buildQcExportRows();
-      const bad = rows.filter(r => r.qcStatus === "bad").length;
-      const doubt = rows.filter(r => r.qcStatus === "doubt").length;
-      const ok = rows.filter(r => r.qcStatus === "ok").length;
-      document.getElementById("exportSummary").innerHTML =
-        `当前共打标 <b>${rows.length}</b> 条消息（✅ 正常 ${ok} ｜ ❌ 有误 ${bad} ｜ ⚠️ 待确认 ${doubt}）。`;
-      exportModal.classList.add("show");
-    });
-    document.getElementById("btnCloseExport").addEventListener("click", () => exportModal.classList.remove("show"));
-    document.getElementById("btnDoExportJson").addEventListener("click", () => {
+      if (state.relations.length === 0) {
+        showToast("当前无数据可导出");
+        return;
+      }
+      const { marksByGroup, flatMarks } = collectAllGroupMarks();
       const payload = {
-        __qcExport: true,
-        exportedAt: new Date().toISOString(),
-        marks: state.marks,
-        rows: buildQcExportRows()
+        relations: state.relations,
+        logs: state.logs,
+        marks: flatMarks,
+        marksByGroup,
+        qcSourceLabel: state.qcSourceLabel || "内嵌核对打标",
+        exportedAt: new Date().toISOString()
       };
-      downloadBlob("relation_qc_report.json", JSON.stringify(payload, null, 2), "application/json;charset=utf-8");
-      exportModal.classList.remove("show");
-      showToast("已导出 JSON 核对清单");
-    });
-    document.getElementById("btnDoExportCsv").addEventListener("click", () => {
-      const rows = buildQcExportRows();
-      const headers = ["messageId","threadId","relationType","parentMessageId","sendTime","userName","content","llmReason","downgraded","qcStatus","qcCategories","qcNote"];
-      const csvCell = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-      const lines = [headers.join(","), ...rows.map(r => headers.map(h => csvCell(r[h])).join(","))];
-      downloadBlob("relation_qc_report.csv", "\uFEFF" + lines.join("\n"), "text/csv;charset=utf-8");
-      exportModal.classList.remove("show");
-      showToast("已导出 CSV 核对清单");
+      const safeJson = JSON.stringify(payload).replace(/<\//g, "<\\/");
+      const bodyHtml = PRISTINE_BODY_HTML.replace(
+        /^window\.__INITIAL_DATA__\s*=\s*.*$/m,
+        () => `window.__INITIAL_DATA__ = ${safeJson};`
+      );
+      const theme = document.documentElement.dataset.theme || "dark";
+      const fullHtml = `<!DOCTYPE html>\n<html lang="zh-CN" data-theme="${theme}">\n<head>\n${document.head.innerHTML}\n</head>\n<body>\n${bodyHtml}\n</body>\n</html>`;
+      const dateTag = state.dates.length === 1
+        ? state.dates[0]
+        : (state.dates.length > 1
+          ? `${state.dates[0]}_${state.dates[state.dates.length - 1]}`
+          : new Date().toISOString().slice(0, 10));
+      downloadBlob(`relation_inspector_${dateTag}_with_qc.html`, fullHtml, "text/html;charset=utf-8");
+      const vals = Object.values(flatMarks);
+      const star = vals.filter(m => m && m.status === "star").length;
+      const bad = vals.filter(m => m && m.status === "bad").length;
+      const doubt = vals.filter(m => m && m.status === "doubt").length;
+      const ok = vals.filter(m => m && m.status === "ok").length;
+      const detail = vals.length
+        ? `含 ${vals.length} 条打标：⭐${star} ❌${bad} ⚠️${doubt} ✅${ok}`
+        : "不含人工打标";
+      showToast(`已导出单文件 HTML（${detail}）`);
     });
   }
 
@@ -2166,13 +2971,31 @@ window.__INITIAL_DATA__ = /*__INITIAL_DATA__*/null/*__END_INITIAL_DATA__*/;
   bindEvents();
   if (window.__INITIAL_DATA__ && typeof window.__INITIAL_DATA__ === "object") {
     const init = window.__INITIAL_DATA__;
+    if (init.marksByGroup && typeof init.marksByGroup === "object") {
+      state.embeddedMarksByGroup = Object.assign({}, init.marksByGroup);
+    }
     if (Array.isArray(init.relations) && init.relations.length) {
       mergeRelations(init.relations, "MongoDB导出(messagerelation)");
     }
     if (Array.isArray(init.logs) && init.logs.length) {
       mergeLogs(init.logs, "MongoDB导出(message_analysis_logs)");
     }
+    if (init.qcSourceLabel && !state.qcSourceLabel) {
+      state.qcSourceLabel = init.qcSourceLabel;
+    }
     rebuildState();
+    let hasLocalMarks = false;
+    try {
+      const raw = localStorage.getItem(state.storageKey);
+      if (raw !== null) {
+        const p = JSON.parse(raw);
+        hasLocalMarks = !!(p && typeof p === "object" && Object.keys(p).length > 0);
+      }
+    } catch (_) {}
+    if (!hasLocalMarks && Object.keys(state.marks).length === 0 && init.marks && typeof init.marks === "object" && Object.keys(init.marks).length) {
+      state.marks = Object.assign({}, init.marks);
+      renderAll();
+    }
   } else {
     renderAll();
   }

@@ -1,7 +1,7 @@
 """Step 6b: 纯代码结构路由器（R0 直通 / R1 新诉求vs补充 / R2 批量完结 / R3 已熔断）。"""
 
 from dataclasses import dataclass
-from typing import Dict, Literal, Mapping, Optional, Sequence
+from typing import Dict, Literal, Mapping, Optional, Sequence, Set
 
 from wecom_relation.domain.models import (
     ActiveSession,
@@ -45,7 +45,7 @@ def calc_gap_from_thread_prev_msg(
     for rel in pre_relations:
         if rel.message_id == cur_mid:
             break
-        if rel.thread_id == thread_id and rel.send_time_mil <= cur_mil:
+        if thread_id in rel.thread_ids and rel.send_time_mil <= cur_mil:
             if prev_mil is None or rel.send_time_mil > prev_mil:
                 prev_mil = rel.send_time_mil
 
@@ -71,6 +71,36 @@ class BatchRouter:
         rel_map = {r.message_id: r for r in pre_relations}
         result: Dict[int, RouteDecision] = {}
 
+        # 预扫描：找出被同批后续消息显式引用、或引发下游级联熔断的 UNRESOLVED 消息及其下游链
+        quoted_unresolved_mids: Set[int] = set()
+        unresolved_msgs = [
+            m for m in batch_messages if dec_map[m.record.message_id].action == "UNRESOLVED"
+        ]
+        if unresolved_msgs:
+            unresolved_by_pos = [
+                (idx, m)
+                for idx, m in enumerate(batch_messages)
+                if dec_map[m.record.message_id].action == "UNRESOLVED"
+            ]
+            for later_idx, later_msg in enumerate(batch_messages):
+                later_mid = later_msg.record.message_id
+                later_dec = dec_map[later_mid]
+                probes = extract_recall_probes(later_msg.record.content)
+                orig_pid = getattr(later_dec, "_original_parent_message_id", None)
+                for earlier_idx, earlier_msg in unresolved_by_pos:
+                    if earlier_idx >= later_idx:
+                        break
+                    earlier_mid = earlier_msg.record.message_id
+                    hit_quote = bool(
+                        probes
+                        and any(p and p in earlier_msg.normalized_content for p in probes)
+                    )
+                    hit_cascade = orig_pid == earlier_mid
+                    if hit_quote or hit_cascade:
+                        quoted_unresolved_mids.add(earlier_mid)
+                        if later_dec.action == "UNRESOLVED":
+                            quoted_unresolved_mids.add(later_mid)
+
         for msg in batch_messages:
             mid = msg.record.message_id
             dec = dec_map[mid]
@@ -90,20 +120,24 @@ class BatchRouter:
                 )
                 continue
 
-            # 2. R3 已熔断/未决：保持现状（P2 范围暂不动）
+            # 2. R3 已熔断/未决：被同批后续显式引用或触发级联者送 R3 复核，其余保持现状
             if dec.action == "UNRESOLVED":
                 result[mid] = RouteDecision(
                     message_id=mid,
                     route="R3",
-                    reason="UNRESOLVED_OR_LOW",
+                    reason=(
+                        "QUOTED_UNRESOLVED"
+                        if mid in quoted_unresolved_mids
+                        else "UNRESOLVED_OR_LOW"
+                    ),
                 )
                 continue
 
             # 3. R1 新诉求 vs 补充：仅限 ATTACH，满足 MEDIUM 或 T1（无引用 + supplement/related + 间隔>=10m）
-            if dec.action == "ATTACH":
+            if dec.action == "ATTACH" and rel.primary_thread_id is not None:
                 has_quote = bool(extract_recall_probes(msg.record.content))
                 gap_min = calc_gap_from_thread_prev_msg(
-                    thread_id=rel.thread_id,
+                    thread_id=rel.primary_thread_id,
                     current_msg=msg,
                     pre_relations=pre_relations,
                     sessions_by_thread=sessions_by_thread,

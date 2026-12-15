@@ -126,12 +126,19 @@ def calculate_metrics(expectations, predictions):
     same_thread_wrong = 0
     different_thread_total = 0
     different_thread_wrong = 0
+    def _extract_tids(row):
+        raw_tids = row.get("threadIds")
+        if isinstance(raw_tids, (list, tuple)):
+            return set(raw_tids)
+        tid = row.get("threadId")
+        return {tid} if tid is not None else set()
+
     for index, left in enumerate(thread_rows):
         for right in thread_rows[index + 1 :]:
-            expected_same = left["threadId"] == right["threadId"]
-            predicted_same = (
-                predictions[left["messageId"]]["threadId"]
-                == predictions[right["messageId"]]["threadId"]
+            expected_same = bool(_extract_tids(left) & _extract_tids(right))
+            predicted_same = bool(
+                _extract_tids(predictions[left["messageId"]])
+                & _extract_tids(predictions[right["messageId"]])
             )
             if expected_same:
                 same_thread_total += 1

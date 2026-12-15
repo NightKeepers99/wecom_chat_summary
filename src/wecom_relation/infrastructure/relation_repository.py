@@ -1,4 +1,4 @@
-"""消息关系结果的 MongoDB 持久化、Overlap 查询与索引管理。"""
+"""消息关系结果的 MongoDB 持久化与 Overlap 查询。"""
 
 import re
 from dataclasses import asdict
@@ -22,7 +22,7 @@ class RelationRepository:
             "platformKey": values["platform_key"],
             "groupId": values["group_id"],
             "messageId": values["message_id"],
-            "threadId": values["thread_id"],
+            "threadIds": list(values["thread_ids"]),
             "parentMessageId": values["parent_message_id"],
             "relationType": values["relation_type"].value,
             "sessionId": values["session_id"],
@@ -57,6 +57,7 @@ class RelationRepository:
                 {
                     "$set": item,
                     "$unset": {
+                        "threadId": "",
                         "cleanType": "",
                         "evidence": "",
                         "msgId": "",
@@ -142,6 +143,124 @@ class RelationRepository:
             return None
         return MessageRelation.from_mongo(rows[0])
 
+    def count_relations_by_date(
+        self,
+        platform_key: str,
+        group_id: str,
+        date: str,
+    ) -> int:
+        """按 (platformKey, groupId, date) 快速统计目标日期已有关系条数（用于防误删预检）。"""
+        query = {
+            "platformKey": platform_key,
+            "groupId": group_id,
+            "date": date,
+        }
+        if hasattr(self.collection, "count_documents"):
+            return int(self.collection.count_documents(query))
+        return len(list(self.collection.find(query, {"_id": 0, "messageId": 1})))
+
+    def find_thread_relations(
+        self,
+        platform_key: str,
+        group_id: str,
+        thread_id: int,
+    ) -> List[MessageRelation]:
+        """按 (platformKey, groupId, threadIds) 查询指定线程历史关系（按时间正序）。"""
+        cursor = (
+            self.collection.find(
+                {
+                    "platformKey": platform_key,
+                    "groupId": group_id,
+                    "threadIds": int(thread_id),
+                },
+                {"_id": 0},
+            ).sort([("sendTimeMil", ASCENDING), ("messageId", ASCENDING)])
+        )
+        return [MessageRelation.from_mongo(doc) for doc in cursor]
+
+    def find_candidate_acks_in_window(
+        self,
+        *,
+        platform_key: str,
+        group_id: str,
+        third_user_id: str,
+        start_send_time_mil: int,
+        end_send_time_mil: int,
+    ) -> List[MessageRelation]:
+        """查询时间窗内同客服的未决或已回填短确认候选消息（命中 idx_relation_platform_group_time）。"""
+        if start_send_time_mil >= end_send_time_mil:
+            return []
+        cursor = (
+            self.collection.find(
+                {
+                    "platformKey": platform_key,
+                    "groupId": group_id,
+                    "thirdUserId": third_user_id,
+                    "userName": {"$ne": ""},
+                    "sendTimeMil": {
+                        "$gt": start_send_time_mil,
+                        "$lt": end_send_time_mil,
+                    },
+                },
+                {"_id": 0},
+            ).sort([("sendTimeMil", ASCENDING), ("messageId", ASCENDING)])
+        )
+        return [MessageRelation.from_mongo(doc) for doc in cursor]
+
+    def attach_thread_to_ack(
+        self,
+        *,
+        platform_key: str,
+        group_id: str,
+        ack_message_id: int,
+        thread_id: int,
+    ) -> Optional[MessageRelation]:
+        """跨批首响回填：将 thread_id 幂等写入指定裸稍等消息的 threadIds（1条设 parentMessageId=t1，>=2条置 None）。"""
+        doc = self.collection.find_one(
+            {
+                "platformKey": platform_key,
+                "groupId": group_id,
+                "messageId": int(ack_message_id),
+            },
+            {"_id": 0},
+        )
+        if not doc:
+            return None
+        existing = MessageRelation.from_mongo(doc)
+        new_tids = tuple(dict.fromkeys([*existing.thread_ids, int(thread_id)]))
+        new_parent = new_tids[0] if len(new_tids) == 1 else None
+        self.collection.update_one(
+            {
+                "platformKey": platform_key,
+                "groupId": group_id,
+                "messageId": int(ack_message_id),
+            },
+            {
+                "$set": {
+                    "threadIds": list(new_tids),
+                    "parentMessageId": new_parent,
+                    "relationType": "reply",
+                },
+                "$unset": {"threadId": ""},
+            },
+        )
+        return MessageRelation(
+            platform_key=existing.platform_key,
+            group_id=existing.group_id,
+            message_id=existing.message_id,
+            thread_ids=new_tids,
+            parent_message_id=new_parent,
+            relation_type=existing.relation_type.__class__("reply"),
+            session_id=existing.session_id,
+            third_user_id=existing.third_user_id,
+            user_name=existing.user_name,
+            message_type=existing.message_type,
+            content=existing.content,
+            create_time=existing.create_time,
+            send_time=existing.send_time,
+            send_time_mil=existing.send_time_mil,
+        )
+
     def delete_relations_by_date(
         self,
         platform_key: str,
@@ -157,44 +276,6 @@ class RelationRepository:
             }
         )
         return int(getattr(result, "deleted_count", 0))
-
-    def create_indexes(self) -> None:
-        self.collection.create_index(
-            [("platformKey", ASCENDING), ("groupId", ASCENDING), ("messageId", ASCENDING)],
-            unique=True,
-            name="uq_platform_group_message",
-        )
-        self.collection.create_index(
-            [("platformKey", ASCENDING), ("groupId", ASCENDING), ("date", ASCENDING)],
-            name="idx_relation_platform_group_date",
-        )
-        self.collection.create_index(
-            [
-                ("platformKey", ASCENDING),
-                ("groupId", ASCENDING),
-                ("sendTimeMil", ASCENDING),
-                ("messageId", ASCENDING),
-            ],
-            name="idx_relation_platform_group_time",
-        )
-        self.collection.create_index(
-            [
-                ("platformKey", ASCENDING),
-                ("groupId", ASCENDING),
-                ("threadId", ASCENDING),
-                ("sendTimeMil", ASCENDING),
-                ("messageId", ASCENDING),
-            ],
-            name="idx_thread_chronology",
-        )
-        self.collection.create_index(
-            [
-                ("platformKey", ASCENDING),
-                ("groupId", ASCENDING),
-                ("parentMessageId", ASCENDING),
-            ],
-            name="idx_parent_message",
-        )
 
 
 __all__ = ["RelationRepository"]

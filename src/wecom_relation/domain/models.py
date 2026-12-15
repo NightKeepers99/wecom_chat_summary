@@ -217,12 +217,12 @@ class RelationCursor:
 
 @dataclass(frozen=True)
 class MessageRelation:
-    """与原始消息一一对应的 14 字段幂等关系输出（MongoDB messagerelation 集合）。"""
+    """与原始消息一一对应的幂等关系输出（MongoDB messagerelation 集合）。"""
 
     platform_key: str
     group_id: str
     message_id: int
-    thread_id: int
+    thread_ids: Tuple[int, ...]
     parent_message_id: Optional[int]
     relation_type: RelationType
     session_id: Optional[int] = None
@@ -234,17 +234,30 @@ class MessageRelation:
     send_time: str = ""
     send_time_mil: int = 0
 
+    @property
+    def primary_thread_id(self) -> Optional[int]:
+        """单归属/主会话 ID；未决消息（thread_ids 为空）返回 None。"""
+        return self.thread_ids[0] if self.thread_ids else None
+
     @classmethod
     def from_mongo(cls, document: Mapping[str, Any]) -> "MessageRelation":
         raw_parent = document.get("parentMessageId")
         raw_session = document.get("sessionId")
+        rel_type = RelationType(str(document["relationType"]))
+        raw_tids = document.get("threadIds")
+        if isinstance(raw_tids, (list, tuple)):
+            thread_ids = tuple(int(x) for x in raw_tids if x is not None)
+        elif document.get("threadId") is not None and rel_type != RelationType.UNRESOLVED:
+            thread_ids = (int(document["threadId"]),)
+        else:
+            thread_ids = ()
         return cls(
             platform_key=str(document["platformKey"]),
             group_id=str(document["groupId"]),
             message_id=int(document["messageId"]),
-            thread_id=int(document["threadId"]),
+            thread_ids=thread_ids,
             parent_message_id=int(raw_parent) if raw_parent is not None else None,
-            relation_type=RelationType(str(document["relationType"])),
+            relation_type=rel_type,
             session_id=int(raw_session) if raw_session is not None else None,
             third_user_id=str(document.get("thirdUserId") or ""),
             user_name=str(document.get("userName") or ""),

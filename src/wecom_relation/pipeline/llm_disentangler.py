@@ -1,6 +1,7 @@
 """Step 5: Instructor + Pydantic v2 滑窗批量指针推理、4 段式 Prompt 与 4 层容错机制。"""
 
 import logging
+from pathlib import Path
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -30,26 +31,11 @@ from wecom_relation.pipeline.window_builder import BuiltWindowContext
 
 logger = logging.getLogger(__name__)
 
-# 固定 4 段式 System Prompt（严禁堆砌版本补丁墙或 Stage-2 业务字段）
-SYSTEM_PROMPT = """你是多方业务群聊会话解缠专家。你只负责还原消息间的直接回复树（为每条新消息先输出不超过50字的简明 reason 说明判断依据，再输出 action、relationType、parentMessageId、closeSignal、confidence），不做任务分类或业务字段提取。
-
-输入为严格 JSON，包含 3 个字段：
-- activeSessions：当前候选会话摘要（RESOLVED_COOLING=刚完结冷却中；COLD_RECALLED=按引用从24h冷池捞回；idleMinutes=距本批首条消息的静默分钟数）；
-- overlapMessages：紧接本批之前的只读历史消息（attachable=false 表示 UNRESOLVED，严禁挂载）；
-- batchMessages：本批待决策的新消息，你必须 100% 逐条输出决策，不漏条、不重复、不编造 ID。
-
-判断原则（5 条）：
-1. 开新会话（NEW）：发起独立新诉求时输出 NEW（relationType="root", parentMessageId=null）；同一人连续拆条表达同一件事（含先发@门店/图片/单号、后发正文说明）时，最先发的那条做 NEW，后续紧随拆条依次 ATTACH（supplement）到前面消息，严禁将 parentMessageId 指向本批排在后面的消息。
-2. 归属挂载（ATTACH）：含引用块的消息（包括命中 COLD_RECALLED 冷会话时）应正常挂载，绝不当新单；回复、追问、补充、确认、完结通知均指向最直接的父消息（来自 activeSessions 的 rootMessageId/lastMessageId、attachable=true 的 overlapMessages 或本批更早消息）。
-3. 严防跨主体合并：不同门店或不同独立事项严禁合并，即使同一人短时间连发也必须拆成独立会话。
-4. 保守未决（UNRESOLVED）：仅在结合完整前后文能唯一确定归属时才 ATTACH；客观一对多、群广播、强歧义短句一律输出 UNRESOLVED；把握不足时标 confidence="LOW"。
-5. 保守闭环（closeSignal）：宁晚关不早关；仅明确宣告已处理/已退/已拒绝/已解决/不需要了才输出 STAFF_COMPLETED/USER_CONFIRMED/REJECTED_CANCELLED，“稍等/核实中/反问信息”一律输出 NONE。
-
-示例：
-1) 多话题穿插：U01问A单(101)->NEW；U02问B单(102)->NEW；客服回A单(103)->ATTACH(reply, parent=101)；客服回B单(104)->ATTACH(reply, parent=102)。
-2) 同人连发不跨主体：U01发“门店甲退A品”(201)->NEW，1秒后发[图片](202)->ATTACH(supplement, parent=201)；随后发“门店乙加B品”(203)->NEW。
-3) 引用回复+闭环：客服引用201回“已退完”(204)->ATTACH(reply, parent=201, closeSignal="STAFF_COMPLETED")；U01回“好的谢谢”(205)->ATTACH(reply, parent=204, closeSignal="USER_CONFIRMED")。
-4) 并发歧义未决：301(门店甲)与302(门店乙)同时待处理，客服无引用发“都处理好了”(303)->UNRESOLVED(confidence="HIGH")。"""
+# 固定 4 段式 System Prompt（统一存放于 prompts/disentangle_system.md，严禁堆砌版本补丁墙）
+_SYSTEM_PROMPT_PATH = (
+    Path(__file__).resolve().parent.parent / "prompts" / "disentangle_system.md"
+)
+SYSTEM_PROMPT = _SYSTEM_PROMPT_PATH.read_text(encoding="utf-8").strip()
 
 
 def _format_error_brief(error: BaseException, max_chars: int = 300) -> str:

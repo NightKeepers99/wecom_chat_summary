@@ -6,9 +6,13 @@ from typing import Dict, List, Optional, Tuple
 from wecom_relation.domain.models import MessageRecord, NormalizedMessage
 from wecom_relation.infrastructure.staff_users import StaffUserDirectory
 
-_MENTION_PATTERN = re.compile(r"@([^\s@]+)")
+_MENTION_AT_TRIGGER = re.compile(r"(?<![A-Za-z0-9._%+-])@")
+_MENTION_U2005_PREFIX = re.compile(r"([^\n@\u2005。！？：；;:]{1,30})\u2005")
+_MENTION_PLAIN_PREFIX = re.compile(r"([^\s@。！？：；;:]{1,25})")
+_QUOTE_SPLIT_PATTERN = re.compile(r"\n?-{4,}\n?|\n?—{2,}\n?")
 _ABNORMAL_SPACE_PATTERN = re.compile(r"[\u2005\u00a0\u2000-\u200b]+")
 _HMS_PATTERN = re.compile(r"(\d{2}:\d{2}:\d{2})")
+_MD_HMS_PATTERN = re.compile(r"(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})")
 
 
 class SenderAliasRegistry:
@@ -50,14 +54,69 @@ class MessagePreprocessor:
         return text, "text"
 
     @staticmethod
-    def extract_mentions(text: str) -> Tuple[str, ...]:
-        raw_mentions = _MENTION_PATTERN.findall(text)
-        return tuple(dict.fromkeys(m.strip() for m in raw_mentions if m.strip()))
+    def strip_quote_header(text: str) -> str:
+        """若消息包含引用分隔线（------ / ——），只保留最后的回复正文，避免引用头污染 @提及。"""
+        if not text:
+            return ""
+        parts = _QUOTE_SPLIT_PATTERN.split(text)
+        if len(parts) >= 2:
+            return parts[-1].strip()
+        return text
+
+    @classmethod
+    def extract_mentions(
+        cls,
+        text: str,
+        known_names: Tuple[str, ...] = (),
+    ) -> Tuple[str, ...]:
+        """提取正文 @ 提及（去除引用头、排除邮箱、优先企微 \\u2005 硬边界、无 \\u2005 时先匹配已知员工名前缀再空白兜底）。"""
+        body = cls.strip_quote_header(
+            str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+        )
+        sorted_known = (
+            tuple(sorted({n for n in known_names if n}, key=len, reverse=True))
+            if known_names
+            else ()
+        )
+        extracted: List[str] = []
+        for at_match in _MENTION_AT_TRIGGER.finditer(body):
+            tail = body[at_match.end() :]
+            if not tail:
+                continue
+            m_u2005 = _MENTION_U2005_PREFIX.match(tail)
+            if m_u2005:
+                raw = m_u2005.group(1)
+            else:
+                matched_known = None
+                for name in sorted_known:
+                    if tail.startswith(name):
+                        matched_known = name
+                        break
+                if matched_known is not None:
+                    raw = matched_known
+                else:
+                    m_plain = _MENTION_PLAIN_PREFIX.match(tail)
+                    if not m_plain:
+                        continue
+                    raw = m_plain.group(1)
+            cleaned = re.sub(r"[\u00a0\u2000-\u200b\s]+", " ", raw).strip()
+            if cleaned:
+                extracted.append(cleaned)
+        return tuple(dict.fromkeys(extracted))
 
     @staticmethod
     def extract_hms(send_time: str) -> str:
         match = _HMS_PATTERN.search(str(send_time))
         return match.group(1) if match else str(send_time)
+
+    @staticmethod
+    def extract_md_hms(send_time: str) -> str:
+        text = str(send_time or "")
+        match = _MD_HMS_PATTERN.search(text)
+        if match:
+            return re.sub(r"\s+", " ", match.group(1))
+        hms = _HMS_PATTERN.search(text)
+        return hms.group(1) if hms else text
 
     def normalize(self, record: MessageRecord) -> NormalizedMessage:
         identity = self.staff_directory.resolve(record.sender_id)
@@ -65,8 +124,14 @@ class MessagePreprocessor:
         normalized_content, msg_type_label = self.normalize_text(
             record.content, record.message_type
         )
+        # 在替换 \\u2005 之前基于原文提取 @提及，保留企微带空格的完整昵称并支持已知员工名前缀匹配
         mentions: Tuple[str, ...] = (
-            () if msg_type_label == "image" else self.extract_mentions(normalized_content)
+            ()
+            if msg_type_label == "image"
+            else self.extract_mentions(
+                record.content,
+                known_names=self.staff_directory.staff_names,
+            )
         )
         return NormalizedMessage(
             record=record,

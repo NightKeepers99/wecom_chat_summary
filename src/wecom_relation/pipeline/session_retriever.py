@@ -30,7 +30,7 @@ class SessionRetriever(Protocol):
         active_sessions: Sequence[ActiveSession],
         current_batch: Sequence[NormalizedMessage],
         overlap_messages: Sequence[NormalizedMessage],
-        max_sessions: int = 35,
+        max_sessions: int = 50,
     ) -> List[ActiveSession]:
         ...
 
@@ -55,7 +55,7 @@ def tokenize_for_bm25(text: str) -> List[str]:
 
 class BM25SessionRetriever:
     """基于 BM25Okapi + 指数时间衰减的热池召回器（零硬编码、零分词库）：
-    - 热池总数 <= max_sessions（默认 35）：全量直给，跳过 BM25；
+    - 热池总数 <= max_sessions（默认 50）：全量直给，跳过 BM25；
     - 超过 max_sessions 时：
       1. 以会话的 participants / mentionedNames / rootPreview / topicSummary 建库；
       2. 拿本批及 Overlap 的每条消息分别计算 BM25 分，每个会话取最高分（避免大 query 稀释）；
@@ -114,7 +114,7 @@ class BM25SessionRetriever:
         active_sessions: Sequence[ActiveSession],
         current_batch: Sequence[NormalizedMessage],
         overlap_messages: Sequence[NormalizedMessage],
-        max_sessions: int = 35,
+        max_sessions: int = 50,
     ) -> List[ActiveSession]:
         sessions = list(active_sessions)
         if max_sessions <= 0:
@@ -196,7 +196,7 @@ class MetadataPriorityRetriever:
         active_sessions: Sequence[ActiveSession],
         current_batch: Sequence[NormalizedMessage],
         overlap_messages: Sequence[NormalizedMessage],
-        max_sessions: int = 35,
+        max_sessions: int = 50,
     ) -> List[ActiveSession]:
         sessions = list(active_sessions)
         if len(sessions) <= max_sessions:

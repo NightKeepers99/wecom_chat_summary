@@ -6,13 +6,17 @@ import logging
 import os
 import time
 from collections import Counter
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 from openai import OpenAI
 
+from wecom_common.ack_utils import (
+    is_bare_compensation_ack,
+    is_safe_bare_ack_shape,
+)
 from wecom_common.llm_trace import (
     DEFAULT_ANALYSIS_LOG_COLLECTION,
     MongoTraceRecorder,
@@ -23,9 +27,12 @@ from wecom_relation.domain.models import (
     ActiveSession,
     MessageRecord,
     MessageRelation,
+    NormalizedMessage,
     RelationCursor,
+    SessionStatus,
     now_local_str,
 )
+from wecom_relation.domain.schemas import MessageDecision
 from wecom_relation.infrastructure.config import MongoSettings
 from wecom_relation.infrastructure.cursor_repository import CursorRepository
 from wecom_relation.infrastructure.debug_recorder import JsonlDebugRecorder
@@ -40,8 +47,17 @@ from wecom_relation.infrastructure.session_repository import (
     SessionRepository,
 )
 from wecom_relation.infrastructure.staff_users import StaffUserDirectory
+from wecom_relation.pipeline.ack_backfiller import (
+    DEFAULT_ACK_BACKFILL_WINDOW_MS,
+    StaffAckBackfiller,
+)
 from wecom_relation.pipeline.cold_recaller import ColdSessionRecaller
 from wecom_relation.pipeline.llm_disentangler import LlmDisentangler
+from wecom_relation.pipeline.post_reflector import (
+    DEFAULT_REFLECT_LOOKBACK_MS,
+    PostRunReflector,
+    ReflectRunOutcome,
+)
 from wecom_relation.pipeline.preprocessor import MessagePreprocessor, SenderAliasRegistry
 from wecom_relation.pipeline.review_stage import ReviewStage
 from wecom_relation.pipeline.router import BatchRouter
@@ -57,6 +73,86 @@ from wecom_relation.pipeline.window_builder import WindowContextBuilder
 
 
 logger = logging.getLogger(__name__)
+
+
+def _downgrade_bare_acks_on_resolved_sessions(
+    *,
+    batch_messages: Sequence[NormalizedMessage],
+    decisions: List[MessageDecision],
+    known_threads: Dict[int, int],
+    sessions_by_thread: Dict[int, ActiveSession],
+) -> int:
+    """将一轮误挂入已结单（RESOLVED）会话的客服无引用裸短确认降级为 UNRESOLVED，交由回填器精准归属。"""
+    if not batch_messages or not decisions:
+        return 0
+
+    msg_by_mid = {m.record.message_id: m for m in batch_messages}
+    referenced_parents = {
+        d.parentMessageId for d in decisions if d.parentMessageId is not None
+    }
+    resolved_tids = {
+        tid
+        for tid, sess in sessions_by_thread.items()
+        if sess.status == SessionStatus.RESOLVED
+    }
+    mid_to_tid: Dict[int, int] = dict(known_threads)
+    downgraded_count = 0
+
+    for dec in decisions:
+        mid = dec.messageId
+        msg = msg_by_mid.get(mid)
+        if dec.action == "NEW":
+            mid_to_tid[mid] = mid
+            if dec.closeSignal != "NONE":
+                resolved_tids.add(mid)
+            continue
+
+        if dec.action != "ATTACH" or dec.parentMessageId is None:
+            continue
+
+        target_tid = mid_to_tid.get(dec.parentMessageId)
+        if target_tid is None:
+            continue
+
+        is_staff = msg is not None and bool(msg.sender_name.strip())
+        is_bare_ack = msg is not None and (
+            is_bare_compensation_ack(msg.record.content)
+            or (dec.isBareAck and is_safe_bare_ack_shape(msg.record.content))
+        )
+        if (
+            is_staff
+            and is_bare_ack
+            and target_tid in resolved_tids
+            and mid not in referenced_parents
+        ):
+            orig_parent = dec.parentMessageId
+            dec.action = "UNRESOLVED"
+            dec.relationType = "unresolved"
+            dec.parentMessageId = None
+            dec.closeSignal = "NONE"
+            dec._downgraded = True
+            dec._original_action = "ATTACH"
+            dec._original_parent_message_id = orig_parent
+            downgraded_count += 1
+            continue
+
+        mid_to_tid[mid] = target_tid
+        if dec.closeSignal != "NONE":
+            resolved_tids.add(target_tid)
+
+    if downgraded_count > 0:
+        logger.info(
+            "拦截无引用裸短确认误挂已结单会话 降级数=%d（交由回填器事后归属）",
+            downgraded_count,
+        )
+    return downgraded_count
+
+
+def _format_duration_mmss(elapsed_ms: int) -> str:
+    """将毫秒耗时格式化为 MM:SS（分:秒）。"""
+    total_sec = max(0, int(round(elapsed_ms / 1000)))
+    mins, secs = divmod(total_sec, 60)
+    return f"{mins:02d}:{secs:02d}"
 
 
 def _parse_optional_int_env(name: str, default: Optional[int]) -> Optional[int]:
@@ -87,6 +183,37 @@ def _parse_optional_bool_env(name: str, default: Optional[bool] = None) -> Optio
     if cleaned in {"", "none", "null"}:
         return None
     return cleaned in {"1", "true", "yes", "on"}
+
+
+def parse_date_range(date_expr: str) -> List[str]:
+    """解析单日 YYYY-MM-DD 或日期范围 YYYY-MM-DD~YYYY-MM-DD（含首尾）为有序日期列表。"""
+    text = (date_expr or "").strip()
+    if not text:
+        raise ValueError("Empty --date value")
+    if "~" not in text:
+        day_dt = datetime.strptime(text, "%Y-%m-%d")
+        return [day_dt.strftime("%Y-%m-%d")]
+    parts = text.split("~")
+    if len(parts) != 2:
+        raise ValueError(
+            f"Invalid --date range (expected YYYY-MM-DD~YYYY-MM-DD): {date_expr}"
+        )
+    start_dt = datetime.strptime(parts[0].strip(), "%Y-%m-%d")
+    end_dt = datetime.strptime(parts[1].strip(), "%Y-%m-%d")
+    if end_dt < start_dt:
+        raise ValueError(f"--date range end is earlier than start: {date_expr}")
+    days = (end_dt - start_dt).days + 1
+    return [(start_dt + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(days)]
+
+
+def _expand_date_to_window(date_str: str) -> Tuple[str, str]:
+    """将 YYYY-MM-DD 自动展开为 [YYYY-MM-DD 00:00:00, 次日 00:00:00)。"""
+    day_dt = datetime.strptime(date_str.strip(), "%Y-%m-%d")
+    next_day = day_dt + timedelta(days=1)
+    return (
+        day_dt.strftime("%Y-%m-%d 00:00:00"),
+        next_day.strftime("%Y-%m-%d 00:00:00"),
+    )
 
 
 def _resolve_single_day_date(start_create_time: str, end_create_time: str) -> str:
@@ -123,6 +250,8 @@ def create_mongo_connection() -> MongoConnection:
 
 
 def create_repositories(connection: Optional[MongoConnection] = None):
+    from wecom_task.infrastructure.task_repository import TaskRepository
+
     conn = connection or create_mongo_connection()
     return (
         MessageRepository(conn.db["message"]),
@@ -130,6 +259,7 @@ def create_repositories(connection: Optional[MongoConnection] = None):
         CursorRepository(conn.db["relation_cursors"]),
         SessionRepository(conn.db["active_sessions"]),
         MongoTraceRecorder(conn.db[DEFAULT_ANALYSIS_LOG_COLLECTION]),
+        TaskRepository(conn.db["messagetask"]),
     )
 
 
@@ -189,6 +319,7 @@ class PipelineRunResult:
     llm_stats: Dict[str, int]
     unconfigured_internal_ids: List[str]
     cold_recalled_count: int = 0
+    reflect_stats: Dict[str, Any] = field(default_factory=dict)
 
 
 class DisentanglePipeline:
@@ -201,13 +332,15 @@ class DisentanglePipeline:
         retriever: Optional[SessionRetriever] = None,
         slicer: Optional[TimeGapBatchSlicer] = None,
         overlap_size: int = 12,
-        max_sessions: int = 35,
+        max_sessions: int = 50,
         ttl_ms: int = DEFAULT_SESSION_TTL_MS,
         cooling_ms: int = DEFAULT_COOLING_WINDOW_MS,
         cold_recall_ms: int = DEFAULT_COLD_RECALL_MS,
         max_lifetime_ms: Optional[int] = DEFAULT_SESSION_MAX_LIFETIME_MS,
         router: Optional[BatchRouter] = None,
         review_stage: Optional[ReviewStage] = None,
+        ack_backfiller: Optional[StaffAckBackfiller] = None,
+        post_reflector: Optional[PostRunReflector] = None,
     ):
         self.staff_directory = staff_directory
         self.disentangler = disentangler
@@ -221,12 +354,16 @@ class DisentanglePipeline:
         self.max_lifetime_ms = max_lifetime_ms
         self.router = router or BatchRouter()
         self.review_stage = review_stage
+        self.post_reflector = post_reflector
 
         self.alias_registry = SenderAliasRegistry(staff_directory)
         self.preprocessor = MessagePreprocessor(staff_directory, self.alias_registry)
         self.cold_recaller = ColdSessionRecaller(cold_recall_ms=cold_recall_ms)
         self.window_builder = WindowContextBuilder(self.alias_registry)
         self.tree_resolver = TreeTopologyResolver()
+        self.ack_backfiller = ack_backfiller or StaffAckBackfiller(
+            ack_window_ms=DEFAULT_ACK_BACKFILL_WINDOW_MS
+        )
         self.session_updater = SessionStateUpdater(
             ttl_ms=ttl_ms,
             cooling_ms=cooling_ms,
@@ -245,6 +382,7 @@ class DisentanglePipeline:
         trace_recorder: Optional[TraceRecorder] = None,
     ) -> PipelineRunResult:
         started_at = time.perf_counter()
+        self.ack_backfiller.reset()
         record_list = list(records)
         for rec in record_list:
             if not rec.platform_key or not rec.group_id:
@@ -266,6 +404,7 @@ class DisentanglePipeline:
         sessions_by_thread: Dict[int, ActiveSession] = {
             s.thread_id: s for s in (initial_sessions or [])
         }
+        all_sessions_by_thread: Dict[int, ActiveSession] = dict(sessions_by_thread)
         rolling_overlap: List[MessageRelation] = list(initial_overlap or [])
         if self.overlap_size > 0 and len(rolling_overlap) > self.overlap_size:
             rolling_overlap = rolling_overlap[-self.overlap_size :]
@@ -393,6 +532,7 @@ class DisentanglePipeline:
                 overlap_relations=rolling_overlap,
                 batch_messages=normalized_batch,
                 cold_recalled_thread_ids=cold_recalled_ids,
+                cold_recalled_anchors=getattr(self.cold_recaller, "last_recalled_anchors", None),
             )
             hot_pool_snapshot = [
                 {
@@ -409,8 +549,17 @@ class DisentanglePipeline:
             # Step 5: 结构化约束指针推理（内置重试与二分拆批）
             decisions = self.disentangler.disentangle_window(window)
 
+            # Step 5b: 拦截误挂入已结单（RESOLVED）会话的客服无引用裸短确认，交由回填器精准归属
+            _downgrade_bare_acks_on_resolved_sessions(
+                batch_messages=normalized_batch,
+                decisions=decisions,
+                known_threads=window.known_threads,
+                sessions_by_thread=sessions_by_thread,
+            )
+
             # Step 6: 预解析 + 代码路由 + 按需定向复核 + 最终拓扑推导
             extra_closures: Dict[int, int] = {}
+            multi_thread_assignments: Dict[int, List[int]] = {}
             review_meta: Optional[Dict[str, Any]] = None
             route_counts: Optional[Dict[str, int]] = None
             if self.review_stage is not None and self.review_stage.mode != "off":
@@ -440,6 +589,7 @@ class DisentanglePipeline:
                 )
                 decisions = review_outcome.decisions
                 extra_closures = review_outcome.extra_closures
+                multi_thread_assignments = review_outcome.multi_thread_assignments
                 review_meta = review_outcome.meta
 
             batch_relations = self.tree_resolver.resolve(
@@ -447,6 +597,22 @@ class DisentanglePipeline:
                 decisions=decisions,
                 known_threads=window.known_threads,
                 known_send_times=window.known_send_times,
+                multi_thread_assignments=multi_thread_assignments,
+            )
+
+            # Step 6c: P0-4 裸“稍等”首响回填（方案 A 积木正则 + 方案 B LLM isBareAck 兜底）
+            batch_llm_bare_ack_ids = {d.messageId for d in decisions if d.isBareAck}
+            self.ack_backfiller.backfill_batch(
+                platform_key=platform_key,
+                group_id=group_id,
+                batch_relations=batch_relations,
+                all_relations=all_relations,
+                rolling_overlap=rolling_overlap,
+                sessions_by_thread=sessions_by_thread,
+                relation_repository=relation_repository if write else None,
+                write=write,
+                llm_bare_ack_ids=batch_llm_bare_ack_ids,
+                decisions_by_mid={d.messageId: d for d in decisions},
             )
 
             # Step 7: 活跃池演化与严格顺序落库
@@ -460,6 +626,8 @@ class DisentanglePipeline:
                 extra_closures=extra_closures,
                 allowed_hot_thread_ids=allowed_hot_ids,
             )
+            for sess in touched_sessions:
+                all_sessions_by_thread[sess.thread_id] = sess
 
             last_rec = raw_batch[-1]
             batch_cursor = RelationCursor(
@@ -544,6 +712,65 @@ class DisentanglePipeline:
                 "是" if write else "否",
             )
 
+        # Stage-1b: 日终双向差集 Reflection（全批结束后强制收尾，纯内存对账，Append-only 补漏）
+        reflect_stats: Dict[str, Any] = {}
+        if self.post_reflector is not None and all_relations:
+            reflect_platform_key = all_relations[0].platform_key
+            reflect_group_id = all_relations[0].group_id
+            reflect_outcome: ReflectRunOutcome = self.post_reflector.reflect(
+                all_relations=all_relations,
+                sessions_by_thread=all_sessions_by_thread,
+                ack_backfiller=self.ack_backfiller,
+                platform_key=reflect_platform_key,
+                group_id=reflect_group_id,
+                relation_repository=relation_repository if write else None,
+                write=write,
+            )
+            if write:
+                assert relation_repository is not None
+                assert session_repository is not None
+                if reflect_outcome.updated_relations:
+                    relation_repository.upsert_relations(reflect_outcome.updated_relations)
+                if reflect_outcome.touched_sessions:
+                    session_repository.upsert_sessions(reflect_outcome.touched_sessions)
+                if reflect_outcome.decisions:
+                    rel_by_mid = {r.message_id: r for r in all_relations}
+                    target_rels = [
+                        rel_by_mid[mid]
+                        for mid in reflect_outcome.target_ids
+                        if mid in rel_by_mid
+                    ]
+                    reflect_tracer = effective_recorder.bind(
+                        stage="relation",
+                        step="reflect",
+                        platform_key=reflect_platform_key,
+                        group_id=reflect_group_id,
+                    )
+                    reflect_tracer.record(
+                        target_rels,
+                        reflect_outcome.decisions,
+                        llm=reflect_outcome.llm_meta,
+                        context={
+                            "orphanPoolInitial": reflect_outcome.orphan_pool_initial,
+                            "orphanPoolRemaining": reflect_outcome.orphan_pool_remaining,
+                            "targetCount": len(reflect_outcome.target_ids),
+                            "reconciledCount": reflect_outcome.reconciled_count,
+                            "addedLinksCount": reflect_outcome.added_links_count,
+                        },
+                    )
+            reflect_usage = (reflect_outcome.llm_meta or {}).get("usage") or {}
+            reflect_stats = {
+                "targetCount": len(reflect_outcome.target_ids),
+                "reconciledCount": reflect_outcome.reconciled_count,
+                "addedLinksCount": reflect_outcome.added_links_count,
+                "orphanPoolInitial": reflect_outcome.orphan_pool_initial,
+                "orphanPoolRemaining": reflect_outcome.orphan_pool_remaining,
+                "callCount": int((reflect_outcome.llm_meta or {}).get("callCount", 0)),
+                "errorCount": int((reflect_outcome.llm_meta or {}).get("errorCount", 0)),
+                "totalTokens": int(reflect_usage.get("totalTokens", 0)),
+                "latencyMs": int((reflect_outcome.llm_meta or {}).get("latencyMs", 0)),
+            }
+
         elapsed_ms = int((time.perf_counter() - started_at) * 1000)
         return PipelineRunResult(
             relations=all_relations,
@@ -557,6 +784,7 @@ class DisentanglePipeline:
                 self.staff_directory.unconfigured_internal_ids
             ),
             cold_recalled_count=total_cold_recalled,
+            reflect_stats=reflect_stats,
         )
 
 
@@ -577,6 +805,7 @@ def build_summary(
         "sessionStatusCounts": dict(session_status_counts),
         "elapsedMs": result.elapsed_ms,
         "llm": result.llm_stats,
+        "reflect": result.reflect_stats,
         "unconfiguredInternalIds": result.unconfigured_internal_ids,
         "written": written,
         "sample": [
@@ -604,6 +833,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--platform-key", required=True)
     parser.add_argument("--group-id", required=True)
     parser.add_argument(
+        "--date",
+        dest="target_date",
+        default=None,
+        help="单日 YYYY-MM-DD 或日期范围 YYYY-MM-DD~YYYY-MM-DD（含首尾，按天串行，与 --start/--end 互斥）",
+    )
+    parser.add_argument(
         "--start",
         "--start-time",
         dest="start_create_time",
@@ -620,7 +855,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch-size", type=int, default=25)
     parser.add_argument("--max-batch-size", type=int, default=30)
     parser.add_argument("--overlap-size", type=int, default=12)
-    parser.add_argument("--max-sessions", type=int, default=35)
+    parser.add_argument("--max-sessions", type=int, default=50)
     parser.add_argument("--ttl-hours", type=float, default=1.0)
     parser.add_argument(
         "--max-lifetime-minutes",
@@ -659,6 +894,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Persist results to MongoDB (default is dry-run with zero DB writes)",
     )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="单日 --write 时目标日期已有数据，显式允许先联动清理旧关系/会话/分析日志/工单再重跑",
+    )
     return parser
 
 
@@ -668,9 +908,102 @@ def run(
     staff_directory_factory: Callable[[], StaffUserDirectory] = create_staff_directory,
     disentangler_factory: Callable[[], LlmDisentangler] = create_disentangler,
     retriever_factory: Callable[[], SessionRetriever] = BM25SessionRetriever,
+    reflector_factory: Optional[Callable[[Any], Optional[PostRunReflector]]] = None,
 ) -> Dict[str, Any]:
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
+
+    if args.target_date:
+        if args.start_create_time or args.end_create_time:
+            parser.error("--date cannot be combined with --start / --end")
+        try:
+            dates = parse_date_range(args.target_date)
+        except ValueError as err:
+            parser.error(
+                f"Invalid --date format (expected YYYY-MM-DD or YYYY-MM-DD~YYYY-MM-DD): {err}"
+            )
+        if len(dates) > 1:
+            day_summaries: List[Dict[str, Any]] = []
+            total_messages = 0
+            total_tokens = 0
+            total_elapsed_ms = 0
+            for idx, day in enumerate(dates, 1):
+                logger.info(
+                    "========== 日期范围进度 %d/%d groupId=%s date=%s ==========",
+                    idx,
+                    len(dates),
+                    args.group_id,
+                    day,
+                )
+                day_args = argparse.Namespace(**vars(args))
+                day_args.target_date = day
+                day_summary = _run_with_args(
+                    day_args,
+                    parser=parser,
+                    repositories_factory=repositories_factory,
+                    staff_directory_factory=staff_directory_factory,
+                    disentangler_factory=disentangler_factory,
+                    retriever_factory=retriever_factory,
+                    reflector_factory=reflector_factory,
+                )
+                day_summaries.append({"date": day, **day_summary})
+                total_messages += int(day_summary.get("totalCount", 0))
+                total_elapsed_ms += int(day_summary.get("elapsedMs", 0))
+                total_tokens += int((day_summary.get("llm") or {}).get("totalTokens", 0))
+                total_tokens += int(
+                    (day_summary.get("reflect") or {}).get("totalTokens", 0)
+                )
+            logger.info(
+                "日期范围全部完成 groupId=%s 范围=%s~%s 天数=%d 总消息=%d 总Token=%s 总耗时=%s 已写库=%s",
+                args.group_id,
+                dates[0],
+                dates[-1],
+                len(dates),
+                total_messages,
+                f"{total_tokens:,}",
+                _format_duration_mmss(total_elapsed_ms),
+                "是" if args.write else "否",
+            )
+            return {
+                "dateRange": f"{dates[0]}~{dates[-1]}",
+                "days": day_summaries,
+                "totalCount": total_messages,
+                "totalTokens": total_tokens,
+                "elapsedMs": total_elapsed_ms,
+                "written": bool(args.write),
+            }
+        args.target_date = dates[0]
+
+    return _run_with_args(
+        args,
+        parser=parser,
+        repositories_factory=repositories_factory,
+        staff_directory_factory=staff_directory_factory,
+        disentangler_factory=disentangler_factory,
+        retriever_factory=retriever_factory,
+        reflector_factory=reflector_factory,
+    )
+
+
+def _run_with_args(
+    args: argparse.Namespace,
+    *,
+    parser: argparse.ArgumentParser,
+    repositories_factory: Callable = create_repositories,
+    staff_directory_factory: Callable[[], StaffUserDirectory] = create_staff_directory,
+    disentangler_factory: Callable[[], LlmDisentangler] = create_disentangler,
+    retriever_factory: Callable[[], SessionRetriever] = BM25SessionRetriever,
+    reflector_factory: Optional[Callable[[Any], Optional[PostRunReflector]]] = None,
+) -> Dict[str, Any]:
+    if args.target_date:
+        if args.start_create_time or args.end_create_time:
+            parser.error("--date cannot be combined with --start / --end")
+        try:
+            args.start_create_time, args.end_create_time = _expand_date_to_window(
+                args.target_date
+            )
+        except ValueError:
+            parser.error(f"Invalid --date format (expected YYYY-MM-DD): {args.target_date}")
 
     if args.start_create_time and not args.end_create_time:
         parser.error("--end / --end-time is required when --start / --start-time is set")
@@ -684,7 +1017,10 @@ def run(
             parser.error(str(err))
 
     repos = repositories_factory()
-    if len(repos) == 5:
+    task_repo = None
+    if len(repos) == 6:
+        message_repo, relation_repo, cursor_repo, session_repo, raw_trace_recorder, task_repo = repos
+    elif len(repos) == 5:
         message_repo, relation_repo, cursor_repo, session_repo, raw_trace_recorder = repos
     else:
         message_repo, relation_repo, cursor_repo, session_repo = repos
@@ -726,29 +1062,57 @@ def run(
             )
         )
         if args.write and target_window_date is not None:
-            deleted_rels = relation_repo.delete_relations_by_date(
-                platform_key=args.platform_key,
-                group_id=args.group_id,
-                date=target_window_date,
+            count_fn = getattr(relation_repo, "count_relations_by_date", None)
+            existing_count = (
+                count_fn(
+                    platform_key=args.platform_key,
+                    group_id=args.group_id,
+                    date=target_window_date,
+                )
+                if callable(count_fn)
+                else 0
             )
-            deleted_sess = session_repo.delete_sessions_by_date(
-                platform_key=args.platform_key,
-                group_id=args.group_id,
-                date=target_window_date,
-            )
-            deleted_logs = active_trace_recorder.delete_by_date(
-                stage="relation",
-                platform_key=args.platform_key,
-                group_id=args.group_id,
-                date=target_window_date,
-            )
-            logger.info(
-                "单日写库预清理完成 date=%s 删除关系=%d 删除会话=%d 删除分析日志=%d",
-                target_window_date,
-                deleted_rels,
-                deleted_sess,
-                deleted_logs,
-            )
+            if existing_count > 0 and not args.overwrite:
+                msg = (
+                    f"目标日期已存在 {existing_count} 条 messagerelation 记录"
+                    f"（platformKey={args.platform_key}, groupId={args.group_id}, date={target_window_date}），"
+                    "已拒绝写入以防误删。如确认清理旧数据并重跑，请显式传入 --overwrite。"
+                )
+                logger.error(msg)
+                raise RuntimeError(msg)
+
+            if args.overwrite:
+                deleted_rels = relation_repo.delete_relations_by_date(
+                    platform_key=args.platform_key,
+                    group_id=args.group_id,
+                    date=target_window_date,
+                )
+                deleted_sess = session_repo.delete_sessions_by_date(
+                    platform_key=args.platform_key,
+                    group_id=args.group_id,
+                    date=target_window_date,
+                )
+                deleted_logs = active_trace_recorder.delete_by_date(
+                    stage=["relation", "task"],
+                    platform_key=args.platform_key,
+                    group_id=args.group_id,
+                    date=target_window_date,
+                )
+                deleted_tasks = 0
+                if task_repo is not None and hasattr(task_repo, "delete_tasks_by_occur_date"):
+                    deleted_tasks = task_repo.delete_tasks_by_occur_date(
+                        platform_key=args.platform_key,
+                        group_id=args.group_id,
+                        date=target_window_date,
+                    )
+                logger.info(
+                    "单日 --overwrite 联动预清理完成 date=%s 删除关系=%d 删除会话=%d 删除分析日志=%d 删除工单=%d",
+                    target_window_date,
+                    deleted_rels,
+                    deleted_sess,
+                    deleted_logs,
+                    deleted_tasks,
+                )
         if records and args.write:
             first = records[0]
             initial_overlap = relation_repo.find_recent_relations(
@@ -819,10 +1183,7 @@ def run(
         else:
             logger.info("游标之后无新消息，跳过执行")
 
-    if args.write:
-        relation_repo.create_indexes()
-        cursor_repo.create_indexes()
-        session_repo.create_indexes()
+    # 索引统一由 DBA/运维按 scripts/init_mongo_indexes.js 提前创建，运行时保持纯读写（不执行 DDL）
 
     disentangler = disentangler_factory()
     review_stage: Optional[ReviewStage] = None
@@ -843,6 +1204,16 @@ def run(
             temperature=disentangler.temperature,
         )
 
+    post_reflector: Optional[PostRunReflector] = None
+    if reflector_factory is not None:
+        post_reflector = reflector_factory(disentangler)
+    elif disentangler_factory is create_disentangler:
+        post_reflector = PostRunReflector.from_env(
+            model=disentangler.model,
+            temperature=disentangler.temperature,
+            lookback_ms=DEFAULT_REFLECT_LOOKBACK_MS,
+        )
+
     pipeline = DisentanglePipeline(
         staff_directory=staff_directory_factory(),
         disentangler=disentangler,
@@ -858,6 +1229,7 @@ def run(
         cold_recall_ms=cold_recall_ms,
         max_lifetime_ms=max_lifetime_ms,
         review_stage=review_stage,
+        post_reflector=post_reflector,
     )
 
     result = pipeline.process(
@@ -875,14 +1247,25 @@ def run(
         write_relations_jsonl(args.output_jsonl, result.relations)
 
     summary = build_summary(result, sample_limit=args.sample_limit, written=args.write)
+    reflect_info = summary.get("reflect") or {}
+    total_tokens_all = int(summary["llm"]["totalTokens"]) + int(
+        reflect_info.get("totalTokens", 0)
+    )
+    reflect_suffix = ""
+    if reflect_info.get("callCount", 0) > 0:
+        reflect_suffix = (
+            f" 反思补漏={reflect_info.get('reconciledCount', 0)}"
+            f"(+{reflect_info.get('addedLinksCount', 0)}线)"
+        )
     logger.info(
-        "关系解缠完成 总消息=%d 批次数=%d 关系分布=%s LLM调用=%d Token=%d 耗时=%dms 已写库=%s",
+        "关系解缠完成 总消息=%d 批次数=%d 关系分布=%s%s LLM调用=%d Token=%s 耗时=%s 已写库=%s",
         summary["totalCount"],
         summary["batchCount"],
         summary["relationTypeCounts"],
-        summary["llm"]["callCount"],
-        summary["llm"]["totalTokens"],
-        summary["elapsedMs"],
+        reflect_suffix,
+        int(summary["llm"]["callCount"]) + int(reflect_info.get("callCount", 0)),
+        f"{total_tokens_all:,}",
+        _format_duration_mmss(summary["elapsedMs"]),
         "是" if summary["written"] else "否",
     )
     return summary
@@ -892,7 +1275,7 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    print(json.dumps(run(), ensure_ascii=False))
+    run()
 
 
 __all__ = [

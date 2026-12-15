@@ -79,6 +79,17 @@ class StaffUserDirectory:
         )
 
     @property
+    def staff_names(self) -> Tuple[str, ...]:
+        """返回按长度降序排列的已知客服名称列表，用于无空格 @ 提及前缀匹配。"""
+        return tuple(
+            sorted(
+                {name for name in self._staff_names.values() if name},
+                key=len,
+                reverse=True,
+            )
+        )
+
+    @property
     def unconfigured_internal_ids(self) -> Tuple[str, ...]:
         """返回本次运行中检测到的所有未配置疑似内部工号（有序去重）。"""
         return tuple(sorted(self._warned_unconfigured_ids))

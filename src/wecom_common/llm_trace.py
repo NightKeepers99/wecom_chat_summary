@@ -238,7 +238,7 @@ class TraceRecorder(Protocol):
     def delete_by_date(
         self,
         *,
-        stage: str,
+        stage: Optional[Union[str, Sequence[str]]] = None,
         platform_key: str,
         group_id: str,
         date: str,
@@ -345,7 +345,7 @@ class NullTraceRecorder:
     def delete_by_date(
         self,
         *,
-        stage: str,
+        stage: Optional[Union[str, Sequence[str]]] = None,
         platform_key: str,
         group_id: str,
         date: str,
@@ -365,7 +365,7 @@ class NullTraceRecorder:
 
 
 class MongoTraceRecorder:
-    """MongoDB 门面 + 仓储实现（写入 message_analysis_logs，不自动建索引，写库失败不阻断主流程）。"""
+    """MongoDB 门面 + 仓储实现（写入 message_analysis_logs，写库失败不阻断主流程）。"""
 
     def __init__(
         self,
@@ -472,20 +472,26 @@ class MongoTraceRecorder:
     def delete_by_date(
         self,
         *,
-        stage: str,
+        stage: Optional[Union[str, Sequence[str]]] = None,
         platform_key: str,
         group_id: str,
         date: str,
     ) -> int:
         try:
-            result = self.collection.delete_many(
-                {
-                    "stage": stage,
-                    "platformKey": platform_key,
-                    "groupId": group_id,
-                    "date": date,
-                }
-            )
+            query: Dict[str, Any] = {
+                "platformKey": platform_key,
+                "groupId": group_id,
+                "date": date,
+            }
+            if isinstance(stage, str) and stage:
+                query["stage"] = stage
+            elif stage is not None and not isinstance(stage, str):
+                stages = [str(s) for s in stage if s]
+                if len(stages) == 1:
+                    query["stage"] = stages[0]
+                elif len(stages) > 1:
+                    query["stage"] = {"$in": stages}
+            result = self.collection.delete_many(query)
             return int(getattr(result, "deleted_count", 0))
         except Exception as error:  # noqa: BLE001
             logger.warning(

@@ -22,6 +22,8 @@ class ActiveSessionItem(BaseModel):
     topicSummary: Optional[str] = None
     lastActiveTime: Optional[str] = None
     idleMinutes: Optional[int] = None
+    recalledMessageId: Optional[int] = None
+    recalledPreview: Optional[str] = None
 
 
 class OverlapMessageItem(BaseModel):
@@ -60,6 +62,10 @@ class MessageDecision(BaseModel):
         "NONE", "STAFF_COMPLETED", "USER_CONFIRMED", "REJECTED_CANCELLED"
     ] = "NONE"
     confidence: Literal["HIGH", "MEDIUM", "LOW"] = "HIGH"
+    isBareAck: bool = Field(
+        default=False,
+        description="仅当本条是客服发出的无@纯等待/安抚短确认（不含任何业务操作、追问或完结信息）时为 true",
+    )
     summaryUpdate: Optional[str] = None
 
     _downgraded: bool = PrivateAttr(default=False)
@@ -68,6 +74,7 @@ class MessageDecision(BaseModel):
     _route: Optional[str] = PrivateAttr(default=None)
     _route_reason: Optional[str] = PrivateAttr(default=None)
     _review_info: Optional[Dict[str, Any]] = PrivateAttr(default=None)
+    _ack_backfill_info: Optional[Dict[str, Any]] = PrivateAttr(default=None)
 
     def to_trace_dict(self) -> Dict[str, Any]:
         """导出供 message_analysis_logs 使用的精简决策字典（含熔断与复核元数据）。"""
@@ -81,6 +88,8 @@ class MessageDecision(BaseModel):
             "reason": self.reason,
             "downgraded": self._downgraded,
         }
+        if self.isBareAck:
+            data["isBareAck"] = True
         if self._downgraded:
             data["originalAction"] = self._original_action
             data["originalParentMessageId"] = self._original_parent_message_id
@@ -90,6 +99,8 @@ class MessageDecision(BaseModel):
                 data["routeReason"] = self._route_reason
         if self._review_info is not None:
             data["review"] = dict(self._review_info)
+        if self._ack_backfill_info is not None:
+            data["ackBackfill"] = dict(self._ack_backfill_info)
         return data
 
 
@@ -233,7 +244,7 @@ class ReviewVerdict(BaseModel):
 
     messageId: int
     reason: str = Field(default="", description="不超过50字的复核判断依据")
-    verdict: Literal["KEEP", "NEW", "REATTACH"] = "KEEP"
+    verdict: Literal["KEEP", "NEW", "REATTACH", "UNRESOLVED"] = "KEEP"
     newParentMessageId: Optional[int] = None
     closedThreadIds: List[int] = Field(default_factory=list)
 

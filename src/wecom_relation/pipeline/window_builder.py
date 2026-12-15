@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Literal, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Literal, Mapping, Optional, Sequence, Set, Tuple
 
 from wecom_relation.domain.models import (
     ActiveSession,
@@ -62,11 +62,13 @@ class WindowContextBuilder:
         overlap_relations: Sequence[MessageRelation],
         batch_messages: Sequence[NormalizedMessage],
         cold_recalled_thread_ids: Optional[Set[int]] = None,
+        cold_recalled_anchors: Optional[Mapping[int, MessageRelation]] = None,
     ) -> BuiltWindowContext:
         valid_anchor_ids: Set[int] = set()
         known_threads: Dict[int, int] = {}
         known_send_times: Dict[int, Tuple[int, int]] = {}
         recalled_ids = cold_recalled_thread_ids or set()
+        recalled_anchor_map = dict(cold_recalled_anchors or {})
         batch_start_mil = (
             batch_messages[0].record.send_time_mil if batch_messages else None
         )
@@ -84,6 +86,24 @@ class WindowContextBuilder:
                 if batch_start_mil is not None
                 else None
             )
+            anchor_rel = recalled_anchor_map.get(session.thread_id)
+            expose_anchor = (
+                anchor_rel is not None
+                and anchor_rel.message_id not in (session.root_message_id, session.last_message_id)
+            )
+            anchor_preview = None
+            if expose_anchor and anchor_rel is not None:
+                norm_anchor, _ = MessagePreprocessor.normalize_text(
+                    anchor_rel.content, anchor_rel.message_type
+                )
+                anchor_preview = norm_anchor[:80]
+                valid_anchor_ids.add(anchor_rel.message_id)
+                known_threads[anchor_rel.message_id] = session.thread_id
+                known_send_times[anchor_rel.message_id] = (
+                    anchor_rel.send_time_mil,
+                    anchor_rel.message_id,
+                )
+
             session_items.append(
                 ActiveSessionItem(
                     threadId=session.thread_id,
@@ -101,6 +121,8 @@ class WindowContextBuilder:
                     topicSummary=session.topic_summary or None,
                     lastActiveTime=self._format_local_md_hm(session.last_active_at_mil),
                     idleMinutes=idle_minutes,
+                    recalledMessageId=anchor_rel.message_id if expose_anchor and anchor_rel is not None else None,
+                    recalledPreview=anchor_preview,
                 )
             )
             valid_anchor_ids.add(session.root_message_id)
@@ -118,24 +140,29 @@ class WindowContextBuilder:
 
         overlap_items: List[OverlapMessageItem] = []
         for rel in overlap_relations:
-            is_attachable = rel.relation_type != RelationType.UNRESOLVED
+            # 仅单归属非未决消息允许作为父节点挂载；未决（[]）与多归属批量回复（len>=2）均为叶子不可挂载
+            is_attachable = (
+                rel.relation_type != RelationType.UNRESOLVED
+                and len(rel.thread_ids) == 1
+            )
+            single_tid = rel.thread_ids[0] if is_attachable else None
             content, msg_type = MessagePreprocessor.normalize_text(
                 rel.content, rel.message_type
             )
             overlap_items.append(
                 OverlapMessageItem(
                     messageId=rel.message_id,
-                    sendTime=MessagePreprocessor.extract_hms(rel.send_time),
+                    sendTime=MessagePreprocessor.extract_md_hms(rel.send_time),
                     sender=self.alias_registry.label_for(rel.third_user_id),
                     msgType="image" if msg_type == "image" else "text",
                     content=content,
-                    threadId=rel.thread_id if is_attachable else None,
+                    threadId=single_tid,
                     attachable=is_attachable,
                 )
             )
-            if is_attachable:
+            if is_attachable and single_tid is not None:
                 valid_anchor_ids.add(rel.message_id)
-                known_threads[rel.message_id] = rel.thread_id
+                known_threads[rel.message_id] = single_tid
                 known_send_times[rel.message_id] = (rel.send_time_mil, rel.message_id)
 
         batch_items: List[BatchMessageItem] = []
@@ -149,7 +176,7 @@ class WindowContextBuilder:
             batch_items.append(
                 BatchMessageItem(
                     messageId=mid,
-                    sendTime=msg.send_time_hms,
+                    sendTime=MessagePreprocessor.extract_md_hms(msg.record.send_time),
                     sender=msg.sender_label,
                     msgType="image" if msg.msg_type_label == "image" else "text",
                     content=msg.normalized_content,

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,6 +27,7 @@ from wecom_relation.domain.schemas import (
     ReviewResult,
     ReviewVerdict,
 )
+from wecom_relation.pipeline.preprocessor import MessagePreprocessor
 from wecom_relation.pipeline.router import RouteDecision
 from wecom_relation.pipeline.window_builder import BuiltWindowContext
 
@@ -37,14 +39,17 @@ ReviewMode = Literal["off", "r1", "r2", "all"]
 PROMPTS_REVIEW_DIR = Path(__file__).resolve().parent.parent / "prompts" / "review"
 R1_MANUAL_NAME = "review_new_vs_supplement@v1"
 R2_MANUAL_NAME = "review_batch_close@v1"
+R3_MANUAL_NAME = "review_quoted_unresolved@v1"
+_QUOTE_DIVIDER_RE = re.compile(r"\n?-{4,}\n?|\n?—{2,}\n?")
 
 
 @dataclass
 class ReviewApplyOutcome:
-    """复核合并结果：最终决策列表 + R2 顺带关单映射（threadId -> 触发消息时间戳）。"""
+    """复核合并结果：最终决策列表 + R2 顺带关单映射 + R2 多归属线程映射。"""
 
     decisions: List[MessageDecision]
     extra_closures: Dict[int, int] = field(default_factory=dict)
+    multi_thread_assignments: Dict[int, List[int]] = field(default_factory=dict)
     meta: Optional[Dict[str, Any]] = None
 
 
@@ -79,7 +84,7 @@ def _collect_thread_history(
         for rel in source:
             if rel.message_id == cur_mid:
                 continue
-            if rel.thread_id == thread_id and (
+            if thread_id in rel.thread_ids and (
                 rel.send_time_mil < cur_mil
                 or (rel.send_time_mil == cur_mil and rel.message_id < cur_mid)
             ):
@@ -145,6 +150,7 @@ class ReviewStage:
         self.max_tokens = max_tokens
         self._r1_manual = _load_manual_text("review_new_vs_supplement.md")
         self._r2_manual = _load_manual_text("review_batch_close.md")
+        self._r3_manual = _load_manual_text("review_quoted_unresolved.md")
         if instructor_client is not None:
             self._client = instructor_client
         elif openai_client is not None:
@@ -152,11 +158,13 @@ class ReviewStage:
         else:
             self._client = None
 
-    def _is_route_enabled(self, route: str) -> bool:
+    def _is_route_enabled(self, route: str, reason: str = "") -> bool:
         if self.mode == "off":
             return False
         if self.mode == "all":
-            return route in ("R1", "R2")
+            if route in ("R1", "R2"):
+                return True
+            return route == "R3" and reason == "QUOTED_UNRESOLVED"
         if self.mode == "r1":
             return route == "R1"
         if self.mode == "r2":
@@ -193,23 +201,28 @@ class ReviewStage:
 
         r1_mids: List[int] = []
         r2_mids: List[int] = []
+        r3_mids: List[int] = []
         for msg in batch_messages:
             mid = msg.record.message_id
             rd = routes.get(mid)
-            if rd is None or not self._is_route_enabled(rd.route):
+            if rd is None or not self._is_route_enabled(rd.route, rd.reason):
                 continue
             if rd.route == "R1":
                 r1_mids.append(mid)
             elif rd.route == "R2":
                 r2_mids.append(mid)
+            elif rd.route == "R3":
+                r3_mids.append(mid)
 
-        # 总数截断（优先保留 R2，其次 R1，超出部分维持第一轮结果）
-        if len(r1_mids) + len(r2_mids) > self.max_per_batch:
+        # 总数截断（优先保留 R2，其次 R3，再其次 R1，超出部分维持第一轮结果）
+        if len(r1_mids) + len(r2_mids) + len(r3_mids) > self.max_per_batch:
             r2_mids = r2_mids[: self.max_per_batch]
             remain = max(0, self.max_per_batch - len(r2_mids))
+            r3_mids = r3_mids[:remain]
+            remain = max(0, remain - len(r3_mids))
             r1_mids = r1_mids[:remain]
 
-        if not r1_mids and not r2_mids:
+        if not r1_mids and not r2_mids and not r3_mids:
             return ReviewApplyOutcome(decisions=list(decisions))
 
         # 1. 按命中路由动态拼装复核 System Prompt（不拼主 SYSTEM_PROMPT）
@@ -221,6 +234,9 @@ class ReviewStage:
         if r2_mids:
             manuals_used.append(R2_MANUAL_NAME)
             prompt_parts.append(f"## 闭环复核手册（针对 r2Targets）\n{self._r2_manual}")
+        if r3_mids:
+            manuals_used.append(R3_MANUAL_NAME)
+            prompt_parts.append(f"## 未决复核手册（针对 r3Targets）\n{self._r3_manual}")
         prompt_parts.append(
             "输出严格 JSON（ReviewResult），为每个 target 消息输出一条 ReviewVerdict。"
         )
@@ -249,15 +265,15 @@ class ReviewStage:
                             "confidence": dec.confidence,
                             "reason": dec.reason,
                         },
-                        "targetThreadId": rel.thread_id,
+                        "targetThreadId": rel.primary_thread_id,
                         "targetThreadHistory": _collect_thread_history(
-                            thread_id=rel.thread_id,
+                            thread_id=rel.primary_thread_id,
                             current_msg=msg,
                             pre_relations=pre_relations,
                             rolling_overlap=rolling_overlap,
                             all_relations_in_memory=all_relations_in_memory,
                             sessions_by_thread=sessions_by_thread,
-                        ),
+                        ) if rel.primary_thread_id is not None else [],
                     }
                 )
             payload["r1Targets"] = r1_targets
@@ -273,29 +289,163 @@ class ReviewStage:
                 for item in window.payload.activeSessions
             ]
 
+        r2_candidate_opened_at: Dict[int, int] = {}
+        r2_quoted_primary_threads: Dict[int, int] = {}
         if r2_mids:
+            max_r2_mil = max(msg_map[mid].record.send_time_mil for mid in r2_mids)
             payload["r2Targets"] = [
                 {
                     "messageId": mid,
                     "sendTime": msg_map[mid].record.send_time,
                     "sender": msg_map[mid].sender_label,
-                    "mentions": list(msg_map[mid].mentions),
+                    "mentions": re.findall(
+                        r"@([^\s@]+)",
+                        MessagePreprocessor.strip_quote_header(
+                            msg_map[mid].record.content or ""
+                        ),
+                    ),
                     "content": msg_map[mid].normalized_content,
                 }
                 for mid in r2_mids
             ]
-            payload["openHotSessions"] = [
+            open_hot_sessions = []
+            seen_open_tids: set = set()
+            for s in selected_sessions:
+                if s.status in (SessionStatus.OPEN, SessionStatus.IN_PROGRESS):
+                    seen_open_tids.add(s.thread_id)
+                    r2_candidate_opened_at[s.thread_id] = s.opened_at_mil
+                    open_hot_sessions.append(
+                        {
+                            "threadId": s.thread_id,
+                            "status": s.status.value,
+                            "initiatorRole": s.initiator_role,
+                            "initiator": s.initiator_name or s.initiator_id,
+                            "mentionedNames": list(s.mentioned_names),
+                            "rootPreview": s.root_preview,
+                            "topicSummary": s.topic_summary,
+                        }
+                    )
+            # 补齐本批第一轮已新开（NEW）且早于 R2 目标消息的会话，防止同批批量完结漏关单
+            for msg in batch_messages:
+                mid_b = msg.record.message_id
+                if msg.record.send_time_mil > max_r2_mil:
+                    continue
+                dec_b = dec_map.get(mid_b)
+                if dec_b is None or dec_b.action != "NEW" or dec_b.closeSignal != "NONE":
+                    continue
+                tid_b = (
+                    rel_map[mid_b].primary_thread_id
+                    if mid_b in rel_map and rel_map[mid_b].primary_thread_id is not None
+                    else mid_b
+                )
+                if tid_b in seen_open_tids:
+                    continue
+                seen_open_tids.add(tid_b)
+                r2_candidate_opened_at[tid_b] = msg.record.send_time_mil
+                open_hot_sessions.append(
+                    {
+                        "threadId": tid_b,
+                        "status": SessionStatus.OPEN.value,
+                        "initiatorRole": msg.sender_role,
+                        "initiator": msg.sender_name or msg.sender_label,
+                        "mentionedNames": list(msg.mentions),
+                        "rootPreview": msg.normalized_content[:100],
+                        "topicSummary": (
+                            dec_b.summaryUpdate.strip()
+                            if dec_b.summaryUpdate and dec_b.summaryUpdate.strip()
+                            else msg.normalized_content[:60]
+                        ),
+                    }
+                )
+            # 补齐 R2 目标消息第一轮显式挂载的会话（即便主推理误判已关或热池状态已变，也保底纳入候选）
+            for mid in r2_mids:
+                rel_r2 = rel_map.get(mid)
+                tid_r2 = rel_r2.primary_thread_id if rel_r2 is not None else None
+                if (
+                    tid_r2 is not None
+                    and dec_map[mid].action == "ATTACH"
+                    and _QUOTE_DIVIDER_RE.search(msg_map[mid].record.content or "")
+                ):
+                    r2_quoted_primary_threads[mid] = tid_r2
+                if tid_r2 is None or tid_r2 in seen_open_tids:
+                    continue
+                if tid_r2 in msg_map:
+                    root_msg = msg_map[tid_r2]
+                    dec_root = dec_map.get(tid_r2)
+                    seen_open_tids.add(tid_r2)
+                    r2_candidate_opened_at[tid_r2] = root_msg.record.send_time_mil
+                    open_hot_sessions.append(
+                        {
+                            "threadId": tid_r2,
+                            "status": SessionStatus.OPEN.value,
+                            "initiatorRole": root_msg.sender_role,
+                            "initiator": root_msg.sender_name or root_msg.sender_label,
+                            "mentionedNames": list(root_msg.mentions),
+                            "rootPreview": root_msg.normalized_content[:100],
+                            "topicSummary": (
+                                dec_root.summaryUpdate.strip()
+                                if dec_root and dec_root.summaryUpdate and dec_root.summaryUpdate.strip()
+                                else root_msg.normalized_content[:60]
+                            ),
+                        }
+                    )
+                elif tid_r2 in sessions_by_thread:
+                    s_r2 = sessions_by_thread[tid_r2]
+                    seen_open_tids.add(tid_r2)
+                    r2_candidate_opened_at[tid_r2] = s_r2.opened_at_mil
+                    open_hot_sessions.append(
+                        {
+                            "threadId": s_r2.thread_id,
+                            "status": s_r2.status.value,
+                            "initiatorRole": s_r2.initiator_role,
+                            "initiator": s_r2.initiator_name or s_r2.initiator_id,
+                            "mentionedNames": list(s_r2.mentioned_names),
+                            "rootPreview": s_r2.root_preview,
+                            "topicSummary": s_r2.topic_summary,
+                        }
+                    )
+            payload["openHotSessions"] = open_hot_sessions
+
+        if r3_mids:
+            payload["r3Targets"] = [
                 {
-                    "threadId": s.thread_id,
-                    "status": s.status.value,
-                    "initiator": s.initiator_name or s.initiator_id,
-                    "mentionedNames": list(s.mentioned_names),
-                    "rootPreview": s.root_preview,
-                    "topicSummary": s.topic_summary,
+                    "messageId": mid,
+                    "sendTime": msg_map[mid].record.send_time,
+                    "sender": msg_map[mid].sender_label,
+                    "content": msg_map[mid].normalized_content,
+                    "firstDecision": {
+                        "action": dec_map[mid].action,
+                        "relationType": dec_map[mid].relationType,
+                        "confidence": dec_map[mid].confidence,
+                        "reason": dec_map[mid].reason,
+                        "originalParentMessageId": dec_map[mid]._original_parent_message_id,
+                    },
                 }
-                for s in selected_sessions
-                if s.status in (SessionStatus.OPEN, SessionStatus.IN_PROGRESS)
+                for mid in r3_mids
             ]
+            payload["batchTimeline"] = [
+                {
+                    "messageId": m.record.message_id,
+                    "sendTime": m.record.send_time,
+                    "sender": m.sender_label,
+                    "action": dec_map[m.record.message_id].action,
+                    "parentMessageId": dec_map[m.record.message_id].parentMessageId,
+                    "content": m.normalized_content[:160],
+                }
+                for m in batch_messages
+            ]
+            if "candidateSessions" not in payload:
+                payload["candidateSessions"] = [
+                    {
+                        "threadId": item.threadId,
+                        "status": item.status,
+                        "rootMessageId": item.rootMessageId,
+                        "lastMessageId": item.lastMessageId,
+                        "rootPreview": item.rootPreview,
+                        "topicSummary": item.topicSummary,
+                    }
+                    for item in window.payload.activeSessions
+                ]
 
         # 3. 发起单次复核 LLM 调用（失败安全退回第一轮）
         start_time = now_local_str()
@@ -310,7 +460,7 @@ class ReviewStage:
             "totalTokens": 0,
             "thinking": self.enable_thinking,
             "manuals": manuals_used,
-            "targetCount": len(r1_mids) + len(r2_mids),
+            "targetCount": len(r1_mids) + len(r2_mids) + len(r3_mids),
             "appliedCount": 0,
             "droppedCount": 0,
             "error": None,
@@ -336,30 +486,42 @@ class ReviewStage:
         meta["totalTokens"] = usage.get("totalTokens", 0)
 
         # 4. 逐条合并 + 复用 BatchDisentangleResult 拓扑硬校验
-        final_decisions, extra_closures, applied_cnt, dropped_cnt = self._merge_and_validate(
+        (
+            final_decisions,
+            extra_closures,
+            multi_thread_assignments,
+            applied_cnt,
+            dropped_cnt,
+        ) = self._merge_and_validate(
             decisions=decisions,
             verdicts=review_result.items,
             r1_mids=set(r1_mids),
             r2_mids=set(r2_mids),
+            r3_mids=set(r3_mids),
             msg_map=msg_map,
             window=window,
+            r2_candidate_opened_at=r2_candidate_opened_at,
+            r2_quoted_primary_threads=r2_quoted_primary_threads,
         )
         meta["appliedCount"] = applied_cnt
         meta["droppedCount"] = dropped_cnt
         logger.info(
-            "定向复核完成 targets=%d(R1=%d,R2=%d) applied=%d dropped=%d extraClosures=%d 耗时=%dms tokens=%d",
+            "定向复核完成 targets=%d(R1=%d,R2=%d,R3=%d) applied=%d dropped=%d extraClosures=%d multiThread=%d 耗时=%dms tokens=%d",
             meta["targetCount"],
             len(r1_mids),
             len(r2_mids),
+            len(r3_mids),
             applied_cnt,
             dropped_cnt,
             len(extra_closures),
+            len(multi_thread_assignments),
             meta["latencyMs"],
             meta["totalTokens"],
         )
         return ReviewApplyOutcome(
             decisions=final_decisions,
             extra_closures=extra_closures,
+            multi_thread_assignments=multi_thread_assignments,
             meta=meta,
         )
 
@@ -369,7 +531,7 @@ class ReviewStage:
         req_kwargs: Dict[str, Any] = {
             "model": self.model,
             "response_model": ReviewResult,
-            "max_retries": 0,
+            "max_retries": 1,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
@@ -404,9 +566,15 @@ class ReviewStage:
         verdicts: Sequence[ReviewVerdict],
         r1_mids: set,
         r2_mids: set,
+        r3_mids: Optional[set] = None,
         msg_map: Mapping[int, NormalizedMessage],
         window: BuiltWindowContext,
-    ) -> Tuple[List[MessageDecision], Dict[int, int], int, int]:
+        r2_candidate_opened_at: Optional[Mapping[int, int]] = None,
+        r2_quoted_primary_threads: Optional[Mapping[int, int]] = None,
+    ) -> Tuple[List[MessageDecision], Dict[int, int], Dict[int, List[int]], int, int]:
+        r3_set = r3_mids or set()
+        candidate_opened_map = dict(r2_candidate_opened_at or {})
+        quoted_primary_map = dict(r2_quoted_primary_threads or {})
         working = [d.model_copy(deep=True) for d in decisions]
         # 保留 PrivateAttr（model_copy 会复制，但显式确认无损）
         for orig, cp in zip(decisions, working):
@@ -418,6 +586,7 @@ class ReviewStage:
 
         idx_by_mid = {d.messageId: i for i, d in enumerate(working)}
         extra_closures: Dict[int, int] = {}
+        multi_thread_assignments: Dict[int, List[int]] = {}
         applied_cnt = 0
         dropped_cnt = 0
 
@@ -427,7 +596,12 @@ class ReviewStage:
             "order_index": dict(window.order_index),
         }
 
-        for v in verdicts:
+        # 按批内时间顺序处理，确保上游 R3 升格为 NEW 后，下游 R3 显式引用可合法挂入
+        ordered_verdicts = sorted(
+            verdicts, key=lambda item: idx_by_mid.get(item.messageId, len(working))
+        )
+
+        for v in ordered_verdicts:
             mid = v.messageId
             if mid not in idx_by_mid:
                 continue
@@ -440,15 +614,115 @@ class ReviewStage:
             }
 
             if mid in r2_mids:
-                # R2 仅采集 closedThreadIds，绝不改消息本身的 action / parent
+                # R2 采集 closedThreadIds，校验候选存在性与时序；>=2 条有效归属时落盘为多归属 reply
                 trigger_mil = msg_map[mid].record.send_time_mil
-                closed_list = [int(t) for t in v.closedThreadIds if isinstance(t, int)]
+                raw_closed = [int(t) for t in v.closedThreadIds if isinstance(t, int)]
+                closed_list: List[int] = []
+                for tid in raw_closed:
+                    if tid in closed_list:
+                        continue
+                    if candidate_opened_map:
+                        if tid not in candidate_opened_map:
+                            continue
+                        if candidate_opened_map[tid] > trigger_mil:
+                            continue
+                    closed_list.append(tid)
+                # 保底并入一轮已显式引用挂载的线程，防止 R2 批量完结覆盖丢失显式引用
+                quoted_tid = quoted_primary_map.get(mid)
+                if (
+                    quoted_tid is not None
+                    and quoted_tid not in closed_list
+                    and (closed_list or v.verdict == "UNRESOLVED")
+                    and (
+                        not candidate_opened_map
+                        or (
+                            quoted_tid in candidate_opened_map
+                            and candidate_opened_map[quoted_tid] <= trigger_mil
+                        )
+                    )
+                ):
+                    closed_list.insert(0, quoted_tid)
                 for tid in closed_list:
                     extra_closures[tid] = trigger_mil
+
+                is_multi_reply = len(closed_list) >= 2 or (
+                    len(closed_list) == 1
+                    and (
+                        v.verdict == "UNRESOLVED"
+                        or (v.verdict == "KEEP" and cur.action == "UNRESOLVED")
+                    )
+                )
+
+                if v.verdict == "UNRESOLVED" and cur.action != "UNRESOLVED":
+                    trial = cur.model_copy(deep=True)
+                    trial.action = "UNRESOLVED"
+                    trial.relationType = "unresolved"
+                    trial.parentMessageId = None
+                    trial.closeSignal = "NONE"
+                    trial_list = [
+                        (trial if i == pos else d).model_dump()
+                        for i, d in enumerate(working)
+                    ]
+                    try:
+                        BatchDisentangleResult.model_validate(
+                            {"decisions": trial_list}, context=val_ctx
+                        )
+                    except ValidationError:
+                        cur._review_info = {
+                            "verdict": "UNRESOLVED",
+                            "before": before,
+                            "after": before,
+                            "closedThreadIds": closed_list,
+                            "reason": v.reason[:50],
+                            "applied": False,
+                        }
+                        dropped_cnt += 1
+                        continue
+
+                    cur.action = trial.action
+                    cur.relationType = trial.relationType
+                    cur.parentMessageId = trial.parentMessageId
+                    cur.closeSignal = trial.closeSignal
+                    if is_multi_reply:
+                        multi_thread_assignments[mid] = list(closed_list)
+                        after = {
+                            "action": "BATCH_REPLY",
+                            "relationType": "reply",
+                            "parentMessageId": None,
+                            "threadIds": list(closed_list),
+                        }
+                    else:
+                        after = {
+                            "action": cur.action,
+                            "relationType": cur.relationType,
+                            "parentMessageId": cur.parentMessageId,
+                        }
+                    cur._review_info = {
+                        "verdict": "UNRESOLVED",
+                        "before": before,
+                        "after": after,
+                        "closedThreadIds": closed_list,
+                        "reason": v.reason[:50],
+                        "applied": True,
+                    }
+                    applied_cnt += 1
+                    continue
+
+                if is_multi_reply:
+                    multi_thread_assignments[mid] = list(closed_list)
+                    after = {
+                        "action": "BATCH_REPLY",
+                        "relationType": "reply",
+                        "parentMessageId": None,
+                        "threadIds": list(closed_list),
+                    }
+                else:
+                    after = before
+
                 cur._review_info = {
-                    "verdict": "KEEP",
+                    "verdict": v.verdict,
                     "before": before,
-                    "after": before,
+                    "after": after,
                     "closedThreadIds": closed_list,
                     "reason": v.reason[:50],
                     "applied": True,
@@ -456,7 +730,7 @@ class ReviewStage:
                 applied_cnt += 1
                 continue
 
-            if mid not in r1_mids:
+            if mid not in r1_mids and mid not in r3_set:
                 continue
 
             if v.verdict == "KEEP":
@@ -477,6 +751,9 @@ class ReviewStage:
                 trial.action = "NEW"
                 trial.relationType = "root"
                 trial.parentMessageId = None
+                trial.closeSignal = "NONE"
+                if mid in r3_set:
+                    trial.confidence = "HIGH"
             elif v.verdict == "REATTACH":
                 if v.newParentMessageId is None:
                     cur._review_info = {
@@ -489,7 +766,23 @@ class ReviewStage:
                     }
                     dropped_cnt += 1
                     continue
+                trial.action = "ATTACH"
+                if trial.relationType in ("root", "unresolved"):
+                    parent_msg = msg_map.get(v.newParentMessageId)
+                    if (
+                        parent_msg is not None
+                        and parent_msg.record.sender_id == msg_map[mid].record.sender_id
+                    ):
+                        trial.relationType = "supplement"
+                    else:
+                        trial.relationType = "reply"
                 trial.parentMessageId = v.newParentMessageId
+                if mid in r3_set:
+                    trial.confidence = "HIGH"
+            else:
+                # 非法 verdict 安全跳过
+                dropped_cnt += 1
+                continue
 
             trial_list = [
                 (trial if i == pos else d).model_dump()
@@ -515,6 +808,8 @@ class ReviewStage:
             cur.action = trial.action
             cur.relationType = trial.relationType
             cur.parentMessageId = trial.parentMessageId
+            cur.closeSignal = trial.closeSignal
+            cur.confidence = trial.confidence
             after = {
                 "action": cur.action,
                 "relationType": cur.relationType,
@@ -530,12 +825,13 @@ class ReviewStage:
             }
             applied_cnt += 1
 
-        return working, extra_closures, applied_cnt, dropped_cnt
+        return working, extra_closures, multi_thread_assignments, applied_cnt, dropped_cnt
 
 
 __all__ = [
     "R1_MANUAL_NAME",
     "R2_MANUAL_NAME",
+    "R3_MANUAL_NAME",
     "ReviewApplyOutcome",
     "ReviewMode",
     "ReviewStage",

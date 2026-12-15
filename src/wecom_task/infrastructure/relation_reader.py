@@ -1,38 +1,15 @@
 """messagerelation 的只读读取器（支持在线 MongoDB 与离线 JSONL 双模式）。"""
 
 import json
-import re
 from typing import Iterable, List, Optional, Protocol, Sequence, Set, Tuple
 
 from pymongo import ASCENDING
 
+from wecom_common.ack_utils import (
+    is_bare_compensation_ack,
+    is_short_ack_content,
+)
 from wecom_task.domain.models import RelationMessage
-
-
-SHORT_ACK_WORDS = {"稍等", "好的", "好", "收到", "嗯", "ok"}
-COMPENSATION_ACK_WORDS = {"稍等", "收到", "好的"}
-_MENTION_PREFIX_RE = re.compile(r"^(?:@[^\s@]{1,20}(?:\s+[^\s@]{1,20}){0,2}\s+)+")
-
-
-def is_short_ack_content(content: str) -> bool:
-    """判断消息正文是否为短确认（支持前导 @昵称，用于识别会话内已有短确认）。"""
-    text = (content or "").strip()
-    if not text or "\n" in text:
-        return False
-    stripped = _MENTION_PREFIX_RE.sub("", text).strip(" 。！!，,.")
-    if stripped.casefold() in SHORT_ACK_WORDS:
-        return True
-    plain = text.strip(" 。！!，,.")
-    return plain.casefold() in SHORT_ACK_WORDS
-
-
-def is_bare_compensation_ack(content: str) -> bool:
-    """判断消息是否为可用于跨线程补偿的裸短确认（不含 @ 提及，不含礼貌收尾词）。"""
-    text = (content or "").strip()
-    if not text or "\n" in text or "@" in text:
-        return False
-    plain = text.strip(" 。！!，,.")
-    return plain.casefold() in COMPENSATION_ACK_WORDS
 
 
 class RelationReader(Protocol):
@@ -90,13 +67,19 @@ class MongoRelationReader:
                 time_filter["$lt"] = end_create_time
             query["createTime"] = time_filter
 
-        cursor = self.collection.find(query, {"_id": 0, "threadId": 1}).sort(
+        cursor = self.collection.find(query, {"_id": 0, "threadIds": 1, "threadId": 1, "messageId": 1}).sort(
             [("sendTimeMil", ASCENDING), ("messageId", ASCENDING)]
         )
         seen = set()
         result: List[int] = []
         for doc in cursor:
-            tid = int(doc["threadId"])
+            raw_tids = doc.get("threadIds")
+            if isinstance(raw_tids, (list, tuple)) and raw_tids:
+                tid = int(raw_tids[0])
+            elif doc.get("threadId") is not None:
+                tid = int(doc["threadId"])
+            else:
+                tid = int(doc["messageId"])
             if tid not in seen:
                 seen.add(tid)
                 result.append(tid)
@@ -112,7 +95,7 @@ class MongoRelationReader:
             {
                 "platformKey": platform_key,
                 "groupId": group_id,
-                "threadId": thread_id,
+                "threadIds": thread_id,
             },
             {"_id": 0},
         ).sort([("sendTimeMil", ASCENDING), ("messageId", ASCENDING)])
@@ -203,9 +186,10 @@ class JsonlRelationReader:
                 continue
             if end_create_time and msg.create_time >= end_create_time:
                 continue
-            if msg.thread_id not in seen:
-                seen.add(msg.thread_id)
-                result.append(msg.thread_id)
+            tid = msg.primary_thread_id if msg.primary_thread_id is not None else msg.message_id
+            if tid not in seen:
+                seen.add(tid)
+                result.append(tid)
         return result
 
     def find_thread_messages(
@@ -219,7 +203,7 @@ class JsonlRelationReader:
             for msg in self._messages
             if msg.platform_key == platform_key
             and msg.group_id == group_id
-            and msg.thread_id == thread_id
+            and thread_id in msg.thread_ids
         ]
 
     def find_unresolved_staff_acks(

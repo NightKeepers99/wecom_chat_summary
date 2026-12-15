@@ -89,7 +89,6 @@ def main(argv=None) -> int:
         reader = MongoRelationReader(db[args.relation_collection])
         if args.write:
             repository = TaskRepository(db[args.task_collection])
-            repository.create_indexes()
         scopes = [(args.platform_key, args.group_id)]
 
     extractor = None

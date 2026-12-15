@@ -22,27 +22,33 @@ _SUBSTANTIVE_CHUNK_PATTERN = re.compile(r"[\u4e00-\u9fffA-Za-z0-9：:]{4,}")
 
 
 def extract_recall_probes(content: str) -> List[str]:
-    """从引用块前文中提取核心正文片段，用于冷池反查（零业务字段硬编码）。"""
+    """从引用块前文中提取核心正文片段，用于冷池反查（兼容双引用/多层引用，外层为图片时自动回退内层）。"""
     probes: List[str] = []
     if not content:
         return probes
 
-    parts = _QUOTE_SPLIT_PATTERN.split(content, maxsplit=1)
+    parts = _QUOTE_SPLIT_PATTERN.split(content)
     if len(parts) < 2:
         return probes
 
-    quoted_head = parts[0].strip()
-    cleaned = _LEADING_QUOTE_SENDER.sub("", quoted_head)
-    cleaned = _AT_MENTION_WITH_PAREN.sub(" ", cleaned)
-    cleaned = cleaned.strip(' "\'“”「」[]')
-    if not cleaned or cleaned in ("[图片]", "图片"):
-        return probes
+    # 依次扫描所有被引用层（去掉最后一段新回复正文），优先外层原始诉求
+    for quoted_layer in parts[:-1]:
+        quoted_head = quoted_layer.strip()
+        cleaned = _LEADING_QUOTE_SENDER.sub("", quoted_head)
+        cleaned = _AT_MENTION_WITH_PAREN.sub(" ", cleaned)
+        cleaned = cleaned.strip(' "\'“”「」[]')
+        if not cleaned or cleaned in ("[图片]", "图片"):
+            continue
 
-    chunks = _SUBSTANTIVE_CHUNK_PATTERN.findall(cleaned)
-    if chunks:
-        probes.append(max(chunks, key=len)[:16])
-    elif len(cleaned) >= 4:
-        probes.append(cleaned[:16])
+        chunks = _SUBSTANTIVE_CHUNK_PATTERN.findall(cleaned)
+        if chunks:
+            probe = max(chunks, key=len)[:16]
+        elif len(cleaned) >= 4:
+            probe = cleaned[:16]
+        else:
+            continue
+        if probe not in probes:
+            probes.append(probe)
     return probes
 
 
@@ -60,6 +66,7 @@ class ColdSessionRecaller:
     ):
         self.cold_recall_ms = max(0, int(cold_recall_ms))
         self.max_recalled_per_batch = max(0, int(max_recalled_per_batch))
+        self.last_recalled_anchors: Dict[int, MessageRelation] = {}
 
     @staticmethod
     def _probe_in_hot_or_overlap(
@@ -91,6 +98,7 @@ class ColdSessionRecaller:
         relation_repository: Optional[Any] = None,
         session_repository: Optional[Any] = None,
     ) -> List[ActiveSession]:
+        self.last_recalled_anchors = {}
         if self.cold_recall_ms <= 0 or self.max_recalled_per_batch <= 0:
             return []
 
@@ -110,6 +118,7 @@ class ColdSessionRecaller:
         hot_thread_ids = {s.thread_id for s in hot_sessions}
         min_send_time_mil = batch_start_mil - self.cold_recall_ms
         matched_thread_ids: List[int] = []
+        matched_anchors: Dict[int, MessageRelation] = {}
         seen_tids: Set[int] = set()
 
         for probe in probes:
@@ -139,13 +148,14 @@ class ColdSessionRecaller:
                         matched_rel = rel
                         break
 
-            if matched_rel is None:
+            if matched_rel is None or len(matched_rel.thread_ids) != 1:
                 continue
-            tid = matched_rel.thread_id
+            tid = matched_rel.thread_ids[0]
             if tid in hot_thread_ids or tid in seen_tids:
                 continue
             seen_tids.add(tid)
             matched_thread_ids.append(tid)
+            matched_anchors[tid] = matched_rel
 
         if not matched_thread_ids:
             return []
@@ -164,13 +174,18 @@ class ColdSessionRecaller:
                     recalled.append(sess)
 
         recalled = [s for s in recalled if s.opened_at_mil <= batch_start_mil]
-        if recalled:
+        final_recalled = recalled[: self.max_recalled_per_batch]
+        final_tids = {s.thread_id for s in final_recalled}
+        self.last_recalled_anchors = {
+            tid: rel for tid, rel in matched_anchors.items() if tid in final_tids
+        }
+        if final_recalled:
             logger.info(
                 "冷池按需捞回 命中会话=%d threadIds=%s",
-                len(recalled),
-                [s.thread_id for s in recalled],
+                len(final_recalled),
+                [s.thread_id for s in final_recalled],
             )
-        return recalled[: self.max_recalled_per_batch]
+        return final_recalled
 
 
 __all__ = ["ColdSessionRecaller", "extract_recall_probes"]

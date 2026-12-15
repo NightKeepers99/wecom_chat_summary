@@ -3,8 +3,6 @@
 import logging
 from typing import Optional
 
-from pymongo import ASCENDING
-
 from wecom_relation.domain.models import RelationCursor
 
 
@@ -69,13 +67,6 @@ class CursorRepository:
             cursor.last_processed_message_id,
         )
         return True
-
-    def create_indexes(self) -> None:
-        self.collection.create_index(
-            [("platformKey", ASCENDING), ("groupId", ASCENDING)],
-            unique=True,
-            name="uq_cursor_platform_group",
-        )
 
 
 __all__ = ["CursorRepository"]

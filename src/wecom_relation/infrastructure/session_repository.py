@@ -4,7 +4,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Iterable, List, Optional
 
-from pymongo import ASCENDING, UpdateOne
+from pymongo import UpdateOne
 
 from wecom_relation.domain.models import ActiveSession, SessionStatus, now_local_str
 
@@ -97,7 +97,6 @@ class SessionRepository:
                 open_branch,
                 {
                     "status": SessionStatus.RESOLVED.value,
-                    "lastActiveAtMil": {"$gte": cooling_cutoff},
                     "resolvedAtMil": {"$gte": cooling_cutoff},
                 },
             ],
@@ -167,26 +166,6 @@ class SessionRepository:
         if not operations:
             return
         self.collection.bulk_write(operations)
-
-    def create_indexes(self) -> None:
-        self.collection.create_index(
-            [("platformKey", ASCENDING), ("groupId", ASCENDING), ("threadId", ASCENDING)],
-            unique=True,
-            name="uq_session_platform_group_thread",
-        )
-        self.collection.create_index(
-            [("platformKey", ASCENDING), ("groupId", ASCENDING), ("date", ASCENDING)],
-            name="idx_session_platform_group_date",
-        )
-        self.collection.create_index(
-            [
-                ("platformKey", ASCENDING),
-                ("groupId", ASCENDING),
-                ("status", ASCENDING),
-                ("lastActiveAtMil", ASCENDING),
-            ],
-            name="idx_session_hot_pool",
-        )
 
 
 __all__ = [

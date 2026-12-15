@@ -123,8 +123,9 @@ class SessionStateUpdater:
             dec = decision_map[mid]
             rel = relation_map[mid]
 
-            if dec.action == "UNRESOLVED":
+            if dec.action == "UNRESOLVED" or len(rel.thread_ids) != 1:
                 continue
+            tid = rel.thread_ids[0]
 
             if dec.action == "NEW":
                 is_closed = dec.closeSignal != "NONE"
@@ -137,7 +138,7 @@ class SessionStateUpdater:
                 session = ActiveSession(
                     platform_key=record.platform_key,
                     group_id=record.group_id,
-                    thread_id=rel.thread_id,
+                    thread_id=tid,
                     status=SessionStatus.RESOLVED if is_closed else SessionStatus.OPEN,
                     initiator_id=record.sender_id,
                     initiator_role=msg.sender_role,
@@ -157,28 +158,28 @@ class SessionStateUpdater:
                     date=record.create_time[:10] if len(record.create_time) >= 10 else "",
                     updated_at=timestamp,
                 )
-                sessions_by_thread[rel.thread_id] = session
-                touched_threads[rel.thread_id] = session
+                sessions_by_thread[tid] = session
+                touched_threads[tid] = session
                 created_count += 1
                 if is_closed:
                     resolved_count += 1
                 continue
 
             # ATTACH
-            session = sessions_by_thread.get(rel.thread_id)
+            session = sessions_by_thread.get(tid)
             if session is None and session_repository is not None:
                 fetched = session_repository.find_sessions_by_thread_ids(
                     platform_key=record.platform_key,
                     group_id=record.group_id,
-                    thread_ids=[rel.thread_id],
+                    thread_ids=[tid],
                 )
                 if fetched:
                     session = fetched[0]
-                    sessions_by_thread[rel.thread_id] = session
+                    sessions_by_thread[tid] = session
             if session is None:
                 logger.warning(
                     "挂载到不在活跃池中的线程，跳过状态更新 threadId=%d messageId=%d",
-                    rel.thread_id,
+                    tid,
                     mid,
                 )
                 continue
@@ -219,13 +220,17 @@ class SessionStateUpdater:
                     session.status = SessionStatus.IN_PROGRESS
 
             session.updated_at = timestamp
-            touched_threads[rel.thread_id] = session
+            touched_threads[tid] = session
             updated_count += 1
 
         batch_closed_count = 0
         if extra_closures:
             for tid, trigger_mil in extra_closures.items():
-                if allowed_hot_thread_ids is not None and tid not in allowed_hot_thread_ids:
+                if (
+                    allowed_hot_thread_ids is not None
+                    and tid not in allowed_hot_thread_ids
+                    and tid not in touched_threads
+                ):
                     continue
                 target = sessions_by_thread.get(tid)
                 if target is None:

@@ -113,7 +113,14 @@ def compare_runs(
     for mid in common_mids:
         b = base_by_mid[mid]
         c = cand_by_mid[mid]
-        b_tid, c_tid = int(b["threadId"]), int(c["threadId"])
+        def _tids(row):
+            raw = row.get("threadIds")
+            if isinstance(raw, (list, tuple)):
+                return tuple(int(x) for x in raw)
+            tid = row.get("threadId")
+            return (int(tid),) if tid is not None and row.get("relationType") != "unresolved" else ()
+
+        b_tid, c_tid = _tids(b), _tids(c)
         b_rt, c_rt = b.get("relationType"), c.get("relationType")
         if b_tid == c_tid:
             same_thread += 1

@@ -1,8 +1,9 @@
-"""messagetask 的 MongoDB 序列化、幂等写入与索引管理。"""
+"""messagetask 的 MongoDB 序列化与幂等写入。"""
 
+from datetime import datetime, timedelta
 from typing import Dict, Iterable, List
 
-from pymongo import ASCENDING, UpdateOne
+from pymongo import UpdateOne
 
 from wecom_task.domain.models import TaskRecord
 
@@ -78,9 +79,23 @@ class TaskRepository:
         self.collection.bulk_write(operations)
         return len(operations)
 
-    def create_indexes(self) -> None:
-        self.collection.create_index(
-            [("platformKey", ASCENDING), ("groupId", ASCENDING), ("id", ASCENDING)],
-            unique=True,
-            name="uq_platform_group_task_id",
+    def delete_tasks_by_occur_date(
+        self,
+        platform_key: str,
+        group_id: str,
+        date: str,
+    ) -> int:
+        """按业务发生日期（taskOccurTime 落在 [date 00:00:00, 次日 00:00:00)）联动清理旧工单。"""
+        day_start = datetime.strptime(date.strip(), "%Y-%m-%d")
+        next_day = day_start + timedelta(days=1)
+        result = self.collection.delete_many(
+            {
+                "platformKey": platform_key,
+                "groupId": group_id,
+                "taskOccurTime": {
+                    "$gte": day_start.strftime("%Y-%m-%d 00:00:00"),
+                    "$lt": next_day.strftime("%Y-%m-%d 00:00:00"),
+                },
+            }
         )
+        return int(getattr(result, "deleted_count", 0))

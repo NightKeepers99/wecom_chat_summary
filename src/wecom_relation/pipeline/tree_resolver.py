@@ -27,9 +27,15 @@ class TreeTopologyResolver:
         decisions: Sequence[MessageDecision],
         known_threads: Optional[Mapping[int, int]] = None,
         known_send_times: Optional[Mapping[int, Tuple[int, int]]] = None,
+        multi_thread_assignments: Optional[Mapping[int, Sequence[int]]] = None,
     ) -> List[MessageRelation]:
         known_threads_map: Dict[int, int] = dict(known_threads or {})
         known_times_map: Dict[int, Tuple[int, int]] = dict(known_send_times or {})
+        multi_map: Dict[int, Tuple[int, ...]] = {}
+        for mid_k, tids_v in (multi_thread_assignments or {}).items():
+            deduped = tuple(dict.fromkeys(int(t) for t in tids_v))
+            if len(deduped) >= 1:
+                multi_map[int(mid_k)] = deduped
 
         msg_map: Dict[int, NormalizedMessage] = {
             msg.record.message_id: msg for msg in batch_messages
@@ -164,12 +170,65 @@ class TreeTopologyResolver:
                             f"child messageId={mid} ({child_order})"
                         )
 
+            if mid in multi_map:
+                assigned_tids = multi_map[mid]
+                for target_tid in assigned_tids:
+                    if target_tid in decision_map:
+                        if decision_map[target_tid].action != "NEW":
+                            raise TopologyError(
+                                f"messageId={mid} multi-thread target threadId={target_tid} is not a root"
+                            )
+                    elif target_tid not in valid_external_threads:
+                        raise TopologyError(
+                            f"messageId={mid} multi-thread target threadId={target_tid} does not exist"
+                        )
+                relations.append(
+                    MessageRelation(
+                        platform_key=record.platform_key,
+                        group_id=record.group_id,
+                        message_id=mid,
+                        thread_ids=assigned_tids,
+                        parent_message_id=assigned_tids[0] if len(assigned_tids) == 1 else None,
+                        relation_type=RelationType.REPLY,
+                        session_id=record.session_id,
+                        third_user_id=record.sender_id,
+                        user_name=msg.sender_name,
+                        message_type=record.message_type,
+                        content=record.content,
+                        create_time=record.create_time,
+                        send_time=record.send_time,
+                        send_time_mil=record.send_time_mil,
+                    )
+                )
+                continue
+
+            if dec.action == "UNRESOLVED":
+                relations.append(
+                    MessageRelation(
+                        platform_key=record.platform_key,
+                        group_id=record.group_id,
+                        message_id=mid,
+                        thread_ids=(),
+                        parent_message_id=None,
+                        relation_type=RelationType.UNRESOLVED,
+                        session_id=record.session_id,
+                        third_user_id=record.sender_id,
+                        user_name=msg.sender_name,
+                        message_type=record.message_type,
+                        content=record.content,
+                        create_time=record.create_time,
+                        send_time=record.send_time,
+                        send_time_mil=record.send_time_mil,
+                    )
+                )
+                continue
+
             relations.append(
                 MessageRelation(
                     platform_key=record.platform_key,
                     group_id=record.group_id,
                     message_id=mid,
-                    thread_id=tid,
+                    thread_ids=(tid,),
                     parent_message_id=pid,
                     relation_type=RelationType(dec.relationType),
                     session_id=record.session_id,
